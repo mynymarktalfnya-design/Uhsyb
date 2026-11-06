@@ -48,6 +48,8 @@ const SupplierDetail = () => {
   const [payments, setPayments] = useState([]);
   const [returns, setReturns] = useState([]);
   const [tab, setTab] = useState('statement');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   // Dialogs
   const [purchaseOpen, setPurchaseOpen] = useState(false);
@@ -57,11 +59,12 @@ const SupplierDetail = () => {
 
   const load = useCallback(() => {
     api.get(`/suppliers/${id}`).then((r) => setDetail(r.data)).catch(() => {});
-    api.get(`/suppliers/${id}/statement`).then((r) => setStatement(r.data)).catch(() => {});
+    const params = {}; if (dateFrom) params.date_from = dateFrom; if (dateTo) params.date_to = dateTo;
+    api.get(`/suppliers/${id}/statement`, { params }).then((r) => setStatement(r.data)).catch((e) => toast({ title: 'تعذر تحميل كشف المورد', description: formatApiError(e), variant: 'destructive' }));
     api.get(`/suppliers/${id}/purchases`).then((r) => setPurchases(r.data)).catch(() => {});
     api.get(`/suppliers/${id}/payments`).then((r) => setPayments(r.data)).catch(() => {});
     api.get(`/suppliers/${id}/returns`).then((r) => setReturns(r.data)).catch(() => {});
-  }, [id]);
+  }, [id, dateFrom, dateTo]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -117,6 +120,8 @@ const SupplierDetail = () => {
               paidOnInvoices,
               invoiceCreditRemaining,
               totalReturns,
+              dateFrom: statement?.period?.from || dateFrom,
+              dateTo: statement?.period?.to || dateTo,
               skipValidation: true,  // some legacy entries may lack balance field
             }).catch((err) => console.error('Statement PDF failed:', err));
           }}
@@ -133,6 +138,14 @@ const SupplierDetail = () => {
           </Button>
         </div>
       </div>
+
+      {tab === 'statement' && <Card className="no-print mb-4"><CardContent className="p-4 flex flex-wrap items-end gap-3">
+        <div><Label className="text-xs">من تاريخ</Label><Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} data-testid="supplier-date-from" /></div>
+        <div><Label className="text-xs">إلى تاريخ</Label><Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} data-testid="supplier-date-to" /></div>
+        <Button onClick={load} variant="outline" data-testid="apply-supplier-date-filter">تطبيق الفترة</Button>
+        <Button onClick={() => { setDateFrom(''); setDateTo(''); }} variant="ghost">مسح</Button>
+        <span className="text-xs text-slate-500">اترك التاريخين فارغين لعرض جميع الحركات.</span>
+      </CardContent></Card>}
 
       {/* Stats cards */}
       {(() => {

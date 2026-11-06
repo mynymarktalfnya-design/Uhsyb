@@ -1,7 +1,7 @@
 """Inventory audit snapshots. Audits never change product stock."""
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from threading import Lock
-from fastapi import APIRouter, Depends, HTTPException, Request, Header
+from fastapi import APIRouter, Depends, HTTPException, Request, Header, Query
 from pymongo.errors import DuplicateKeyError
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -36,8 +36,25 @@ def _out(a):
     return {"id": a["_id"], "audit_no": a["audit_no"], "created_at": a["created_at"], "branch": a.get("branch"), "actor_name": a.get("actor_name"), "notes": a.get("notes", ""), "items": a.get("items", []), "total_items": len(a.get("items", [])), "total_actual": sum(float(x.get("actual_quantity", 0)) for x in a.get("items", [])), "total_system": sum(float(x.get("system_quantity", 0)) for x in a.get("items", []))}
 
 @router.get("")
-def list_audits(db=Depends(get_db), _u=Depends(require_admin)):
-    return [_out(a) for a in db[C.stock_audits].find({}).sort("created_at", -1).limit(100)]
+def list_audits(
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str] = Query(None),
+    db=Depends(get_db), _u=Depends(require_admin),
+):
+    filt = {}
+    if date_from:
+        try:
+            filt.setdefault("created_at", {})["$gte"] = datetime.combine(date.fromisoformat(date_from), datetime.min.time(), tzinfo=timezone.utc)
+        except ValueError:
+            raise HTTPException(400, "صيغة تاريخ البداية غير صحيحة")
+    if date_to:
+        try:
+            filt.setdefault("created_at", {})["$lte"] = datetime.combine(date.fromisoformat(date_to), datetime.max.time(), tzinfo=timezone.utc)
+        except ValueError:
+            raise HTTPException(400, "صيغة تاريخ النهاية غير صحيحة")
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(400, "تاريخ البداية يجب أن يسبق تاريخ النهاية")
+    return [_out(a) for a in db[C.stock_audits].find(filt).sort("created_at", -1).limit(100)]
 
 @router.get("/current")
 def current_audit(db=Depends(get_db), current=Depends(require_admin)):

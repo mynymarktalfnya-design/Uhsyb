@@ -1,6 +1,6 @@
 """Supplier accounts, purchases, payments, and returns. MongoDB."""
 from datetime import date, datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from pydantic import BaseModel, Field
 from typing import List, Optional
 
@@ -27,7 +27,12 @@ def _user_name(db, user_id: str) -> Optional[str]:
 # ─── Supplier statement + sub-lists ─────────────────────────────────────────
 
 @router.get("/suppliers/{supplier_id}/statement")
-def supplier_statement(supplier_id: str, db=Depends(get_db), _u=Depends(require_manager)):
+def supplier_statement(
+    supplier_id: str,
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str] = Query(None),
+    db=Depends(get_db), _u=Depends(require_manager),
+):
     s = db[C.suppliers].find_one({"_id": supplier_id, "deleted_at": None})
     if not s:
         raise HTTPException(404, "Supplier not found")
@@ -109,20 +114,38 @@ def supplier_statement(supplier_id: str, db=Depends(get_db), _u=Depends(require_
 
     entries.sort(key=lambda e: e["date"] or datetime.min.replace(tzinfo=timezone.utc))
 
+    try:
+        dt_from = day_range_utc(date.fromisoformat(date_from))[0] if date_from else None
+        dt_to = day_range_utc(date.fromisoformat(date_to))[1] if date_to else None
+    except ValueError:
+        raise HTTPException(400, "صيغة التاريخ غير صحيحة")
+    if dt_from and dt_to and dt_from > dt_to:
+        raise HTTPException(400, "تاريخ البداية يجب أن يسبق تاريخ النهاية")
+
+    def normalized(value):
+        if isinstance(value, str):
+            try: value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError: return None
+        if not isinstance(value, datetime): return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+    opening_balance = round(sum(e["credit"] - e["debit"] for e in entries if dt_from and normalized(e.get("date")) and normalized(e.get("date")) < dt_from), 2) if dt_from else 0.0
+    period_entries = [e for e in entries if (not dt_from or (normalized(e.get("date")) and normalized(e.get("date")) >= dt_from)) and (not dt_to or (normalized(e.get("date")) and normalized(e.get("date")) < dt_to))]
+
     # الرصيد = دائن تراكمي - مدين تراكمي
     # موجب → الشركة مدينة للمورد (فواتير أكثر من المدفوع) = متبقي للتاجر
     # سالب → دفعنا أكثر من الفواتير (نادر)
-    balance = 0.0
-    for e in entries:
+    balance = opening_balance
+    for e in period_entries:
         balance += e["credit"] - e["debit"]
         e["balance"] = balance
 
-    total_invoices = sum(e["credit"] for e in entries if e["type"] == "purchase")
-    paid_on_invoices = sum(e["debit"] for e in entries if e["type"] == "purchase")
-    later_payments = sum(e["debit"] for e in entries if e["type"] == "payment")
-    total_returns = sum(e["debit"] for e in entries if e["type"] == "return")
+    total_invoices = sum(e["credit"] for e in period_entries if e["type"] == "purchase")
+    paid_on_invoices = sum(e["debit"] for e in period_entries if e["type"] == "purchase")
+    later_payments = sum(e["debit"] for e in period_entries if e["type"] == "payment")
+    total_returns = sum(e["debit"] for e in period_entries if e["type"] == "return")
     return {
-        "opening_balance": 0,
+        "opening_balance": opening_balance,
         "closing_balance": balance,
         "summary": {
             "total_invoices": total_invoices,
@@ -133,7 +156,8 @@ def supplier_statement(supplier_id: str, db=Depends(get_db), _u=Depends(require_
             "invoice_credit_remaining": max(0.0, total_invoices - paid_on_invoices),
         },
         "generated_at": datetime.now(timezone.utc),
-        "entries": entries,
+        "period": {"from": date_from, "to": date_to},
+        "entries": period_entries,
     }
 
 

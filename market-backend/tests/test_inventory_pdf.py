@@ -50,3 +50,13 @@ def test_inventory_pdf_is_nonempty_and_pdf():
 def test_arabic_text_is_shaped_for_reportlab():
     shaped = telegram._rtl("جرد المخزون")
     assert shaped != "جرد المخزون"
+
+
+def test_telegram_inventory_report_excludes_profit_columns():
+    source = Path(__file__).parents[1].joinpath("routes", "telegram.py").read_text(encoding="utf-8")
+    start = source.index("def _inventory_pdf")
+    end = source.index("def _send_requested_report", start)
+    report_source = source[start:end]
+    assert "الربح" not in report_source
+    assert "مع الأرباح" not in report_source
+    assert "قيمة المخزون بالتكلفة" in report_source
