@@ -59,3 +59,38 @@ def test_invalid_pdf_is_rejected_before_telegram_upload():
         assert "valid PDF" in str(exc)
     else:
         raise AssertionError("invalid PDF was not rejected")
+
+
+def test_every_menu_button_dispatches_without_blocking(monkeypatch):
+    messages = []
+    documents = []
+
+    monkeypatch.setattr(telegram, "send_message", lambda text, chat_id=None, with_menu=False: messages.append((text, chat_id, with_menu)) or {"ok": True})
+    monkeypatch.setattr(telegram, "send_document", lambda content, filename, caption, chat_id: documents.append((filename, chat_id)) or {"ok": True})
+    monkeypatch.setattr(telegram, "_text_report", lambda kind, period: f"{kind}:{period}")
+    monkeypatch.setattr(telegram, "_inventory_pdf", lambda: b"%PDF-1.4 inventory")
+
+    for key in ("sales_today", "sales_month", "purchases_today", "purchases_month",
+                "expenses_today", "expenses_month", "low_stock", "inventory", "help", "home"):
+        if key == "low_stock":
+            monkeypatch.setattr(telegram, "_inventory_rows", lambda low_only=False: [])
+        telegram._handle_text("test-chat", f"/{key}")
+
+    assert len(messages) == 10
+    assert all(with_menu is True for _, _, with_menu in messages)
+    assert len(documents) == 5  # two purchase PDFs, two expense PDFs, and inventory
+
+
+def test_menu_still_sends_when_legacy_keyboard_cleanup_fails(monkeypatch):
+    calls = []
+
+    def fake_api(method, **kwargs):
+        calls.append(method)
+        if method == "sendMessage" and kwargs.get("json", {}).get("reply_markup", {}).get("remove_keyboard"):
+            raise RuntimeError("temporary Telegram cleanup failure")
+        return {"ok": True}
+
+    monkeypatch.setattr(telegram, "_api", fake_api)
+    result = telegram.send_message("اختبار", "test-chat", with_menu=True)
+    assert result == {"ok": True}
+    assert calls == ["sendMessage", "sendMessage"]

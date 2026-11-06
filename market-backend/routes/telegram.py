@@ -91,12 +91,16 @@ def send_message(text: str, chat_id: str | None = None, with_menu: bool = False)
     if with_menu:
         # Remove the legacy persistent Reply Keyboard left by older bot versions.
         # The visible menu is sent below as an Inline Keyboard inside the message.
-        _api("sendMessage", json={
-            "chat_id": target,
-            "text": "\u2063",
-            "disable_notification": True,
-            "reply_markup": {"remove_keyboard": True},
-        })
+        try:
+            _api("sendMessage", json={
+                "chat_id": target,
+                "text": "\u2063",
+                "disable_notification": True,
+                "reply_markup": {"remove_keyboard": True},
+            })
+        except Exception:
+            # Keyboard cleanup is best-effort; it must never block the real menu.
+            logger.warning("Unable to remove Telegram legacy reply keyboard", exc_info=True)
     payload: dict[str, Any] = {"chat_id": target, "text": text}
     if with_menu:
         payload["reply_markup"] = _keyboard()
