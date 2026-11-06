@@ -20,6 +20,7 @@ import { formatPurchaseQuantity } from './statementUtils';
 // ====================== BRAND ======================
 const BRAND = {
   name:        STORE.name,
+  address:     STORE.address,
   phone:       STORE.phone,
   tagline:     STORE.tagline,
   primary:     '#f59e0b',
@@ -30,6 +31,18 @@ const BRAND = {
   amber:       '#f59e0b',
   gray:        '#64748b',
 };
+
+// Self-contained vector mark: it keeps exported PDFs portable and print-safe.
+const STORE_LOGO_DATA_URL = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+    <rect width="96" height="96" rx="22" fill="#f59e0b"/>
+    <path d="M18 42h60L72 25H24z" fill="#0f172a"/>
+    <path d="M21 43v32h54V43" fill="#fff"/>
+    <path d="M18 43c2 7 10 7 13 0 3 7 11 7 14 0 3 7 11 7 14 0 3 7 11 7 14 0" fill="none" stroke="#f59e0b" stroke-width="5" stroke-linecap="round"/>
+    <path d="M39 75V57h18v18" fill="#0f172a"/>
+    <circle cx="48" cy="34" r="5" fill="#fbbf24"/>
+  </svg>
+`)}`;
 
 // ====================== FORMATTERS ======================
 const money = (n) =>
@@ -160,6 +173,7 @@ function mountOffscreen(html, widthMm = 210) {
     fontSize: '13px',
     color: '#0f172a',
     zIndex: '-1000',
+    boxSizing: 'border-box',
   });
   wrapper.innerHTML = html;
   document.body.appendChild(wrapper);
@@ -215,16 +229,17 @@ async function htmlToPdfDownload(el, filename, opts = {}) {
 // ====================== HTML BUILDING BLOCKS ======================
 function brandHeaderHtml({ title, voucherNo, dateLabel }) {
   return `
-    <div dir="rtl" style="background:linear-gradient(135deg,${BRAND.dark} 0%,${BRAND.dark} 55%,${BRAND.primaryDark} 100%);color:#fff;padding:18px 24px;border-radius:0 0 14px 14px;">
+    <div dir="rtl" style="background:linear-gradient(135deg,${BRAND.dark} 0%,${BRAND.dark} 58%,${BRAND.primaryDark} 100%);color:#fff;padding:16px 24px 18px;border-bottom:5px solid ${BRAND.primary};">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;">
         <div style="display:flex;gap:14px;align-items:center;">
-          <div style="width:56px;height:56px;border-radius:14px;background:linear-gradient(135deg,#fbbf24,#d97706);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:900;color:#0f172a;box-shadow:0 4px 14px rgba(245,158,11,.5);">M</div>
+          <img src="${STORE_LOGO_DATA_URL}" alt="شعار ${BRAND.name}" style="width:58px;height:58px;border-radius:15px;display:block;box-shadow:0 4px 14px rgba(245,158,11,.38);" />
           <div>
             <div style="font-size:20px;font-weight:900;letter-spacing:.3px;">${BRAND.name}</div>
             <div style="font-size:11px;opacity:.75;margin-top:2px;">${BRAND.tagline}</div>
+            <div style="font-size:10px;opacity:.72;margin-top:4px;">${BRAND.address} • ${BRAND.phone}</div>
           </div>
         </div>
-        <div style="text-align:left;">
+        <div style="text-align:left;min-width:155px;">
           <div style="font-size:18px;font-weight:800;color:#fcd34d;">${title}</div>
           ${voucherNo ? `<div style="font-family:monospace;font-size:13px;opacity:.9;margin-top:3px;">${voucherNo}</div>` : ''}
           ${dateLabel ? `<div style="font-size:11px;opacity:.85;margin-top:2px;">${dateLabel}</div>` : ''}
@@ -236,9 +251,9 @@ function brandHeaderHtml({ title, voucherNo, dateLabel }) {
 
 function footerHtml() {
   return `
-    <div style="text-align:center;padding:14px 18px;margin-top:18px;border-top:2px dashed #cbd5e1;color:#64748b;font-size:10px;">
+    <div style="text-align:center;padding:14px 18px 8px;margin-top:18px;border-top:2px dashed #cbd5e1;color:#64748b;font-size:10px;">
       <div style="font-weight:800;color:#0f172a;font-size:12px;">${BRAND.name}</div>
-      <div style="font-weight:600;margin-top:2px;">هاتف: ${BRAND.phone}</div>
+      <div style="font-weight:600;margin-top:2px;">${BRAND.address} • هاتف: ${BRAND.phone}</div>
       <div style="margin-top:4px;">${BRAND.tagline}</div>
       <div style="margin-top:3px;">طُبع في: <strong>${arabicDateTime(new Date())}</strong></div>
     </div>
@@ -283,8 +298,9 @@ function totalsCard({ label, value, color = BRAND.primary }) {
 function itemsTableHtml(items, accent) {
   if (!items || items.length === 0) return '';
   return `
-    <div style="margin-top:14px;border-radius:10px;overflow:hidden;border:1px solid #e2e8f0;">
-      <table style="width:100%;border-collapse:collapse;font-size:12px;">
+    <div style="margin-top:14px;border-radius:10px;overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 2px 5px rgba(15,23,42,.05);">
+      <div style="padding:8px 12px;background:#f8fafc;color:${BRAND.dark};font-size:12px;font-weight:900;border-bottom:1px solid #e2e8f0;">تفاصيل الأصناف</div>
+      <table dir="rtl" style="width:100%;border-collapse:collapse;font-size:12px;direction:rtl;">
         <thead>
           <tr style="background:${accent};color:#fff;">
             <th style="padding:8px;text-align:center;width:36px;">#</th>
@@ -303,7 +319,7 @@ function itemsTableHtml(items, accent) {
             const sku = it.sku || it.product_sku;
             const unitLabel = it.unit === 'carton' ? ' (كرتون)' : '';
             return `
-              <tr style="background:${idx % 2 ? '#fefce8' : '#ffffff'};border-top:1px solid #f1f5f9;">
+              <tr style="background:${idx % 2 ? '#fffbeb' : '#ffffff'};border-top:1px solid #f1f5f9;page-break-inside:avoid;">
                 <td style="padding:7px;text-align:center;font-weight:700;color:#94a3b8;">${idx + 1}</td>
                 <td style="padding:7px;text-align:right;">
                   <div style="font-weight:700;color:#0f172a;">${name}${unitLabel}</div>
@@ -831,8 +847,10 @@ export async function exportThermalReceiptPDF(opts) {
   // Tighter typography for thermal
   const html = `
     <div style="padding:8px;background:#fff;font-family:'Tajawal','Cairo','Noto Sans Arabic',monospace;font-size:11px;color:#0f172a;">
-      <div style="text-align:center;border-bottom:1.5px dashed #000;padding-bottom:6px;margin-bottom:6px;">
+      <div style="text-align:center;border-bottom:1.5px dashed #000;padding-bottom:7px;margin-bottom:6px;">
+        <img src="${STORE_LOGO_DATA_URL}" alt="شعار المتجر" style="width:34px;height:34px;display:block;margin:0 auto 4px;border-radius:9px;" />
         <div style="font-size:14px;font-weight:900;">${opts.storeName || BRAND.name}</div>
+        <div style="font-size:9px;color:#475569;">${BRAND.address}</div>
         ${opts.storePhone ? `<div style="font-size:10px;">📞 ${opts.storePhone}</div>` : ''}
         <div style="font-size:12px;font-weight:700;margin-top:3px;">${opts.title || 'فاتورة مبيعات'}</div>
       </div>

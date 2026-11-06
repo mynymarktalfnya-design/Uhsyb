@@ -201,7 +201,7 @@ const SupplierDetail = () => {
       </div>
 
       {tab === 'statement' && statement && (
-        <Card className="print-only-block statement-print">
+        <Card dir="rtl" className="print-only-block statement-print">
           <div className="no-print px-6 py-5 border-b flex items-center justify-between gap-5 bg-gradient-to-l from-slate-950 to-amber-700 text-white rounded-t-lg">
             <div className="flex items-center gap-3">
               <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-amber-300 to-amber-600 text-slate-950 flex items-center justify-center text-2xl font-black shadow-lg">M</div>
@@ -239,7 +239,7 @@ const SupplierDetail = () => {
             </div>
           </div>
           <div className="overflow-x-auto">
-            <table className="statement-ledger w-full text-sm" data-testid="supplier-statement-table">
+            <table dir="rtl" className="statement-ledger w-full text-sm" data-testid="supplier-statement-table">
               <thead className="bg-slate-900 text-white">
                 <tr>
                   <th className="px-3 py-3 text-right">التاريخ</th>

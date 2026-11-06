@@ -69,16 +69,18 @@ def _api(method: str, **kwargs: Any) -> dict:
 
 
 def _keyboard() -> dict:
+    """Use inline buttons so Telegram does not replace the message composer."""
+    def button(key: str) -> dict:
+        return {"text": BUTTONS[key], "callback_data": f"/{key}"}
+
     return {
-        "keyboard": [
-            [BUTTONS["sales_today"], BUTTONS["sales_month"]],
-            [BUTTONS["purchases_today"], BUTTONS["purchases_month"]],
-            [BUTTONS["expenses_today"], BUTTONS["expenses_month"]],
-            [BUTTONS["low_stock"], BUTTONS["inventory"]],
-            [BUTTONS["help"], BUTTONS["home"]],
-        ],
-        "resize_keyboard": True,
-        "is_persistent": True,
+        "inline_keyboard": [
+            [button("sales_today"), button("sales_month")],
+            [button("purchases_today"), button("purchases_month")],
+            [button("expenses_today"), button("expenses_month")],
+            [button("low_stock"), button("inventory")],
+            [button("help"), button("home")],
+        ]
     }
 
 
@@ -86,6 +88,15 @@ def send_message(text: str, chat_id: str | None = None, with_menu: bool = False)
     target = str(chat_id or _chat_id())
     if not target:
         raise RuntimeError("TELEGRAM_CHAT_ID is not configured")
+    if with_menu:
+        # Remove the legacy persistent Reply Keyboard left by older bot versions.
+        # The visible menu is sent below as an Inline Keyboard inside the message.
+        _api("sendMessage", json={
+            "chat_id": target,
+            "text": "\u2063",
+            "disable_notification": True,
+            "reply_markup": {"remove_keyboard": True},
+        })
     payload: dict[str, Any] = {"chat_id": target, "text": text}
     if with_menu:
         payload["reply_markup"] = _keyboard()
@@ -93,6 +104,8 @@ def send_message(text: str, chat_id: str | None = None, with_menu: bool = False)
 
 
 def send_document(content: bytes, filename: str, caption: str, chat_id: str) -> dict:
+    if not content or not content.startswith(b"%PDF"):
+        raise RuntimeError(f"Generated report is not a valid PDF: {filename}")
     result = _api(
         "sendDocument",
         data={"chat_id": chat_id, "caption": caption},
@@ -205,9 +218,9 @@ def _pdf(title: str, lines: list[str]) -> bytes:
     page = canvas.Canvas(stream, pagesize=A4)
     width, height = A4
     page.setFont(font, 16)
-    page.drawString(48, height - 58, "Uhsyb Mini Market")
+    page.drawRightString(width - 48, height - 58, _rtl("ميني ماركت الفنية"))
     page.setFont(font, 13)
-    page.drawString(48, height - 84, title)
+    page.drawRightString(width - 48, height - 84, _rtl(title))
     page.setFont(font, 10)
     y = height - 120
     for line in lines:
@@ -215,7 +228,7 @@ def _pdf(title: str, lines: list[str]) -> bytes:
             page.showPage()
             page.setFont(font, 10)
             y = height - 48
-        page.drawString(48, y, str(line)[:115])
+        page.drawRightString(width - 48, y, _rtl(str(line)[:115]))
         y -= 18
     page.save()
     return stream.getvalue()
@@ -315,6 +328,7 @@ def _send_requested_report(chat_id: str, kind: str, period: str, as_pdf: bool = 
     lines = [line.replace("📈 ", "").replace("💰 ", "").replace("💸 ", "").replace("📊 ", "") for line in text.splitlines()]
     filename = f"uhsyb_{kind}_{period}_{datetime.now(timezone.utc):%Y%m%d_%H%M}.pdf"
     send_document(_pdf(text.splitlines()[0], lines), filename, "✅ تم إنشاء التقرير بصيغة PDF", chat_id)
+    send_message("اختر تقريرًا آخر:", chat_id, with_menu=True)
 
 
 def _handle_text(chat_id: str, text: str):
@@ -336,6 +350,7 @@ def _handle_text(chat_id: str, text: str):
     elif normalized in (BUTTONS["inventory"], "/inventory"):
         filename = f"uhsyb_inventory_{datetime.now(timezone.utc):%Y%m%d_%H%M}.pdf"
         send_document(_inventory_pdf(), filename, "📊 تقرير جرد المخزون التفصيلي", chat_id)
+        send_message("تم إرسال ملف الجرد. اختر تقريرًا آخر:", chat_id, with_menu=True)
     elif normalized in (BUTTONS["low_stock"], "/low_stock"):
         rows = _inventory_rows(low_only=True)
         text = "📦 المخزون المنخفض\n\n" + ("\n".join(f"{row['name']}: {row['quantity']:g} (الحد الأدنى {row['minimum']:g})" for row in rows) or "لا توجد منتجات منخفضة المخزون")
@@ -360,19 +375,26 @@ async def webhook(request: Request):
     if configured_secret and request.headers.get("x-telegram-bot-api-secret-token") != configured_secret:
         raise HTTPException(status_code=403, detail="invalid telegram secret")
     update = await request.json()
-    message = update.get("message") or update.get("edited_message") or {}
+    callback = update.get("callback_query") or {}
+    message = update.get("message") or update.get("edited_message") or callback.get("message") or {}
     chat = message.get("chat") or {}
-    text = message.get("text")
+    text = message.get("text") or callback.get("data")
     if chat.get("id") is not None and text:
         if _chat_id() and str(chat["id"]) != _chat_id():
             return {"ok": True, "ignored": "unauthorized_chat"}
         try:
+            if callback.get("id"):
+                try:
+                    _api("answerCallbackQuery", data={"callback_query_id": callback["id"]})
+                except Exception:
+                    # A stale callback id must not block the requested report.
+                    logger.warning("Unable to acknowledge Telegram callback", exc_info=True)
             _handle_text(str(chat["id"]), str(text))
-            return {"ok": True, "processed": True, "delivery_ok": True, "reports_version": "telegram_reports_v4"}
+            return {"ok": True, "processed": True, "delivery_ok": True, "reports_version": "telegram_reports_v5"}
         except Exception as exc:
             logger.exception("Telegram update failed")
-            return {"ok": True, "processed": True, "delivery_ok": False, "error": str(exc)[:160], "reports_version": "telegram_reports_v4"}
-    return {"ok": True, "processed": False, "reports_version": "telegram_reports_v4"}
+            return {"ok": True, "processed": True, "delivery_ok": False, "error": str(exc)[:160], "reports_version": "telegram_reports_v5"}
+    return {"ok": True, "processed": False, "reports_version": "telegram_reports_v5"}
 
 
 def _daily_report_endpoint():

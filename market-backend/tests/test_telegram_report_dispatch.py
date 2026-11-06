@@ -41,4 +41,21 @@ def test_report_buttons_dispatch_pdf_documents_and_sales_text(monkeypatch):
     assert any("inventory" in item[1] for item in sent_documents)
     assert any("purchases_month" in item[1] for item in sent_documents)
     assert any("expenses_month" in item[1] for item in sent_documents)
-    assert sent_messages == [("Report sales month", "test-chat", True)]
+    assert any(item == ("Report sales month", "test-chat", True) for item in sent_messages)
+    assert all(item[2] is True for item in sent_messages)
+
+
+def test_menu_uses_inline_keyboard_not_reply_keyboard():
+    keyboard = telegram._keyboard()
+    assert "inline_keyboard" in keyboard
+    assert "keyboard" not in keyboard
+    assert all("callback_data" in button for row in keyboard["inline_keyboard"] for button in row)
+
+
+def test_invalid_pdf_is_rejected_before_telegram_upload():
+    try:
+        telegram.send_document(b"not-a-pdf", "bad.pdf", "اختبار", "test-chat")
+    except RuntimeError as exc:
+        assert "valid PDF" in str(exc)
+    else:
+        raise AssertionError("invalid PDF was not rejected")

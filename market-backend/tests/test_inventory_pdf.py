@@ -45,3 +45,8 @@ def test_inventory_pdf_is_nonempty_and_pdf():
         telegram.db = original
     assert content.startswith(b"%PDF")
     assert len(content) > 1200
+
+
+def test_arabic_text_is_shaped_for_reportlab():
+    shaped = telegram._rtl("جرد المخزون")
+    assert shaped != "جرد المخزون"
