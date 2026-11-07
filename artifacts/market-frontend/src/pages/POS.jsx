@@ -381,12 +381,12 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
     <div
       dir="rtl"
       data-testid="pos-page"
-      className="pos-modern flex flex-col md:flex-row min-h-0 overflow-hidden bg-[#0d0d1a] text-white"
+      className="pos-modern grid grid-cols-1 min-[800px]:grid-cols-[360px_minmax(0,1fr)] min-[1200px]:grid-cols-[410px_minmax(0,1fr)] min-h-0 overflow-hidden bg-[#0d0d1a] text-white"
       style={{ height: 'calc(100vh - 60px)' }}
     >
       {
         <aside
-          className="order-2 md:order-none w-full md:w-[360px] lg:w-[390px] flex-shrink-0 border-t md:border-t-0 md:border-l border-amber-500/30 bg-[#101426] p-3"
+          className="order-2 min-[800px]:order-none w-full min-[800px]:w-auto min-h-0 max-h-[280px] min-[800px]:max-h-none border-t min-[800px]:border-t-0 min-[800px]:border-l border-amber-500/30 bg-[#101426] p-3"
           data-testid="featured-products-panel"
           aria-label="المنتجات المميزة"
         >
@@ -454,7 +454,7 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
           </div>
         </aside>
       }
-      <section className="min-w-0 flex-1 flex flex-col overflow-hidden">
+      <section className="order-1 min-[800px]:order-none min-w-0 min-h-0 h-full flex flex-col overflow-hidden">
 
       {/* ══════ INFO CHIPS ════════════════════════════════════════════ */}
       <div className="pos-info-strip flex-shrink-0 flex gap-2 px-3 py-2 border-b border-slate-800/60">
