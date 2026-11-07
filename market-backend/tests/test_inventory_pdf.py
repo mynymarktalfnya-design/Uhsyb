@@ -18,7 +18,8 @@ class FakeProducts:
         return [
             {
                 "_id": "p-1", "sku": "SKU-001", "name": "منتج اختبار 1",
-                "cost_price": 10, "sale_price": 15, "current_stock": 4,
+                "cost_price": 10, "sale_price": 15, "current_stock": 48,
+                "unit": "carton", "pieces_per_carton": 24,
                 "deleted_at": None,
             },
             {
@@ -60,3 +61,6 @@ def test_telegram_inventory_report_excludes_profit_columns():
     assert "الربح" not in report_source
     assert "مع الأرباح" not in report_source
     assert "قيمة المخزون بالتكلفة" in report_source
+    assert "عدد القطع" in report_source
+    assert "عدد الكراتين المكافئة" in report_source
+    assert "قطع/كرتون" in report_source

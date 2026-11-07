@@ -313,28 +313,36 @@ def _inventory_pdf() -> bytes:
     rows = list(db[C.products].find({"deleted_at": None}).sort("name", 1))
     table_rows = [[
         cell("كود المنتج", header_style), cell("اسم المنتج", header_style),
-        cell("السعر الأصلي", header_style), cell("الكمية", header_style),
+        cell("وحدة البيع", header_style), cell("قطع/كرتون", header_style),
+        cell("عدد القطع", header_style), cell("عدد الكراتين المكافئة", header_style),
+        cell("السعر الأصلي", header_style),
         cell("قيمة المخزون بالتكلفة", header_style),
     ]]
-    total_cost = total_qty = 0.0
+    total_cost = total_qty = total_cartons = 0.0
     for product in rows:
         qty = float(product.get("current_stock", 0) or 0)
+        pieces_per_carton = max(1, int(product.get("pieces_per_carton", 1) or 1))
+        cartons = qty / pieces_per_carton
         original = float(product.get("cost_price", 0) or 0)
         stock_cost = qty * original
         total_qty += qty
+        total_cartons += cartons
         total_cost += stock_cost
         table_rows.append([
             cell(product.get("sku") or "-"), cell(product.get("name") or "-"),
-            cell(_money(original)), cell(f"{qty:g}"), cell(_money(stock_cost)),
+            cell("كرتون" if product.get("unit") == "carton" else "قطعة"),
+            cell(f"{pieces_per_carton:g}"), cell(f"{qty:g}"), cell(f"{cartons:.2f}"),
+            cell(_money(original)), cell(_money(stock_cost)),
         ])
     table_rows.append([
         cell("الإجمالي", header_style), cell(f"عدد المنتجات: {len(rows)}", header_style),
-        cell("-", header_style), cell(f"{total_qty:g}", header_style), cell(_money(total_cost), header_style),
+        cell("-", header_style), cell("-", header_style), cell(f"{total_qty:g}", header_style),
+        cell(f"{total_cartons:.2f}", header_style), cell("-", header_style), cell(_money(total_cost), header_style),
     ])
 
     stream = io.BytesIO()
     doc = SimpleDocTemplate(stream, pagesize=landscape(A4), rightMargin=10 * mm, leftMargin=10 * mm, topMargin=10 * mm, bottomMargin=10 * mm)
-    table = Table(table_rows, repeatRows=1, colWidths=[25*mm, 75*mm, 30*mm, 25*mm, 45*mm])
+    table = Table(table_rows, repeatRows=1, colWidths=[23*mm, 58*mm, 24*mm, 23*mm, 25*mm, 31*mm, 27*mm, 45*mm])
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#17324d")),
         ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#d9edf7")),
