@@ -30,6 +30,7 @@ import Backups from './pages/Backups';
 import StockAlerts from './pages/StockAlerts';
 import Wallets from './pages/Wallets';
 import InventoryAudits from './pages/InventoryAudits';
+import TelegramReportLogs from './pages/TelegramReportLogs';
 
 // Layout
 import Sidebar from './components/layout/Sidebar';
@@ -296,6 +297,8 @@ function App() {
             element={<ProtectedRoute><DashboardLayout><Backups /></DashboardLayout></ProtectedRoute>} />
           <Route path="/dashboard/inventory-audits"
             element={<ProtectedRoute><DashboardLayout><InventoryAudits /></DashboardLayout></ProtectedRoute>} />
+          <Route path="/dashboard/telegram-report-logs"
+            element={<ProtectedRoute><DashboardLayout><TelegramReportLogs /></DashboardLayout></ProtectedRoute>} />
           
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

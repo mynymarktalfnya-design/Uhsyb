@@ -142,6 +142,7 @@ class C:
     expenses = "expenses"
     expense_categories = "expense_categories"
     audit_logs = "audit_logs"
+    telegram_report_logs = "telegram_report_logs"
     notifications = "notifications"
     devices = "devices"
     sync_queue = "sync_queue"
@@ -172,6 +173,8 @@ def init_indexes():
         db[C.expense_categories].create_index([("name", ASCENDING)], unique=True)
         db[C.expenses].create_index([("created_at", DESCENDING)])
         db[C.audit_logs].create_index([("created_at", DESCENDING)])
+        db[C.telegram_report_logs].create_index([("created_at", DESCENDING)])
+        db[C.telegram_report_logs].create_index([("status", ASCENDING), ("created_at", DESCENDING)])
         db[C.notifications].create_index([("user_id", ASCENDING), ("read", ASCENDING)])
         db[C.day_closes].create_index([("close_date", ASCENDING)], unique=True)
         db[C.idempotency_keys].create_index([("user_id", ASCENDING), ("key", ASCENDING)], unique=True)

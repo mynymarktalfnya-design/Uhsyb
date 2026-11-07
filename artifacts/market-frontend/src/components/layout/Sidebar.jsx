@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, ShoppingCart, Package, Users, TrendingUp,
   Wallet, FileText, Settings, UserCircle, LogOut, Store,
-  ShieldCheck, Bell, RefreshCw, ScrollText, Lock, Database, AlertTriangle, PieChart, ClipboardList,
+  ShieldCheck, Bell, RefreshCw, ScrollText, Lock, Database, AlertTriangle, PieChart, ClipboardList, Send,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../lib/api';
@@ -32,6 +32,7 @@ const menuItems = [
   { path: '/dashboard/reports',      label: 'التقارير',       icon: FileText,        roles: ['admin'] },
   { path: '/dashboard/day-close',    label: 'إقفال اليوم',     icon: Lock,            roles: ['admin'] },
   { path: '/dashboard/audit-logs',   label: 'سجل العمليات',   icon: ScrollText,      roles: ['admin'] },
+  { path: '/dashboard/telegram-report-logs', label: 'سجل تقارير Telegram', icon: Send, roles: ['admin'] },
   { path: '/dashboard/backups',      label: 'النسخ الاحتياطية', icon: Database,      roles: ['admin'] },
   { path: '/dashboard/employees',    label: 'الموظفون',       icon: UserCircle,      roles: ['admin'] },
   { path: '/dashboard/settings',     label: 'الإعدادات',      icon: Settings,        roles: ['admin'] },

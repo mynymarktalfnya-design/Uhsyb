@@ -94,3 +94,34 @@ def test_menu_still_sends_when_legacy_keyboard_cleanup_fails(monkeypatch):
     result = telegram.send_message("اختبار", "test-chat", with_menu=True)
     assert result == {"ok": True}
     assert calls == ["sendMessage", "sendMessage"]
+
+
+def test_report_delivery_log_records_success_and_failure(monkeypatch):
+    logs = telegram.db[telegram.C.telegram_report_logs]
+    logs.delete_many({})
+    monkeypatch.setattr(telegram, "_text_report", lambda kind, period: "تقرير اختبار")
+    monkeypatch.setattr(telegram, "send_message", lambda *args, **kwargs: {"ok": True})
+    telegram._handle_text("test-chat", "/sales_today")
+    success = logs.find_one({"kind": "sales", "status": "success"})
+    assert success and success["format"] == "text" and success["period"] == "today"
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("Telegram unavailable")
+    monkeypatch.setattr(telegram, "send_message", fail)
+    try:
+        telegram._handle_text("test-chat", "/sales_today")
+    except RuntimeError:
+        pass
+    failed = logs.find_one({"kind": "sales", "status": "failed"})
+    assert failed and "unavailable" in failed["error"]
+
+
+def test_legacy_reply_keyboard_labels_with_trailing_emoji_are_supported(monkeypatch):
+    sent = []
+    monkeypatch.setattr(telegram, "send_message", lambda text, chat_id=None, with_menu=False: sent.append(text) or {"ok": True})
+    monkeypatch.setattr(telegram, "send_document", lambda *args, **kwargs: {"ok": True})
+    monkeypatch.setattr(telegram, "_text_report", lambda kind, period: f"{kind}:{period}")
+    telegram._handle_text("test-chat", "مبيعات اليوم 📈")
+    telegram._handle_text("test-chat", "جرد المخزون 📊")
+    assert any("sales:today" in value for value in sent)
+    assert any("تم إرسال ملف الجرد" in value for value in sent)

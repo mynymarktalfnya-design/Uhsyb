@@ -14,10 +14,11 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import requests
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from database import C, db
+from database import C, db, get_db
 from utils.time import day_range_utc, month_range_utc
+from utils.deps import require_admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/telegram", tags=["telegram"])
@@ -117,6 +118,24 @@ def send_document(content: bytes, filename: str, caption: str, chat_id: str) -> 
     )
     logger.info("Telegram PDF sent successfully: %s", filename)
     return result
+
+
+def _record_report_delivery(*, kind: str, period: str, report_format: str, chat_id: str,
+                            status: str, error: str | None = None, filename: str | None = None) -> None:
+    """Persist delivery outcomes without allowing logging failures to block Telegram."""
+    try:
+        db[C.telegram_report_logs].insert_one({
+            "created_at": datetime.now(timezone.utc),
+            "kind": kind,
+            "period": period,
+            "format": report_format,
+            "chat_id": str(chat_id),
+            "status": status,
+            "error": (str(error)[:500] if error else None),
+            "filename": filename,
+        })
+    except Exception:
+        logger.warning("Unable to persist Telegram delivery log", exc_info=True)
 
 
 def _period(period: str) -> tuple[datetime, datetime, str]:
@@ -319,39 +338,69 @@ def _inventory_pdf() -> bytes:
 def _send_requested_report(chat_id: str, kind: str, period: str, as_pdf: bool = False):
     text = _text_report(kind, period)
     if not as_pdf:
-        send_message(text, chat_id, with_menu=True)
+        try:
+            send_message(text, chat_id, with_menu=True)
+            _record_report_delivery(kind=kind, period=period, report_format="text", chat_id=chat_id, status="success")
+        except Exception as exc:
+            _record_report_delivery(kind=kind, period=period, report_format="text", chat_id=chat_id, status="failed", error=exc)
+            raise
         return
     lines = [line.replace("📈 ", "").replace("💰 ", "").replace("💸 ", "").replace("📊 ", "") for line in text.splitlines()]
     filename = f"uhsyb_{kind}_{period}_{datetime.now(timezone.utc):%Y%m%d_%H%M}.pdf"
-    send_document(_pdf(text.splitlines()[0], lines), filename, "✅ تم إنشاء التقرير بصيغة PDF", chat_id)
-    send_message("اختر تقريرًا آخر:", chat_id, with_menu=True)
+    try:
+        send_document(_pdf(text.splitlines()[0], lines), filename, "✅ تم إنشاء التقرير بصيغة PDF", chat_id)
+        _record_report_delivery(kind=kind, period=period, report_format="pdf", chat_id=chat_id, status="success", filename=filename)
+    except Exception as exc:
+        _record_report_delivery(kind=kind, period=period, report_format="pdf", chat_id=chat_id, status="failed", error=exc, filename=filename)
+        raise
+    try:
+        send_message("اختر تقريرًا آخر:", chat_id, with_menu=True)
+    except Exception:
+        logger.warning("Telegram report menu follow-up failed", exc_info=True)
+
+
+def _button_key(value: str) -> str:
+    """Normalize legacy Reply Keyboard labels and current Inline labels."""
+    return "".join(ch for ch in str(value) if ch not in "📈💰💸📦📊❓🏠" and not ch.isspace())
+
+
+def _is_button(value: str, key: str) -> bool:
+    return value.strip() in (BUTTONS[key], f"/{key}") or _button_key(value) == _button_key(BUTTONS[key])
 
 
 def _handle_text(chat_id: str, text: str):
     normalized = text.strip()
-    if normalized in ("/start", "/menu", BUTTONS["home"]):
+    if normalized in ("/start", "/menu") or _is_button(normalized, "home"):
         send_message("مرحبًا بك في بوت إدارة ميني ماركت الفنية 🏪\nاختر التقرير المطلوب من القائمة:", chat_id, with_menu=True)
-    elif normalized in (BUTTONS["sales_today"], "/sales_today"):
+    elif _is_button(normalized, "sales_today"):
         _send_requested_report(chat_id, "sales", "today", as_pdf=False)
-    elif normalized in (BUTTONS["sales_month"], "/sales_month"):
+    elif _is_button(normalized, "sales_month"):
         _send_requested_report(chat_id, "sales", "month", as_pdf=False)
-    elif normalized in (BUTTONS["purchases_today"], "/purchases_today"):
+    elif _is_button(normalized, "purchases_today"):
         _send_requested_report(chat_id, "purchases", "today", as_pdf=True)
-    elif normalized in (BUTTONS["purchases_month"], "/purchases_month"):
+    elif _is_button(normalized, "purchases_month"):
         _send_requested_report(chat_id, "purchases", "month", as_pdf=True)
-    elif normalized in (BUTTONS["expenses_today"], "/expenses_today"):
+    elif _is_button(normalized, "expenses_today"):
         _send_requested_report(chat_id, "expenses", "today", as_pdf=True)
-    elif normalized in (BUTTONS["expenses_month"], "/expenses_month"):
+    elif _is_button(normalized, "expenses_month"):
         _send_requested_report(chat_id, "expenses", "month", as_pdf=True)
-    elif normalized in (BUTTONS["inventory"], "/inventory"):
+    elif _is_button(normalized, "inventory"):
         filename = f"uhsyb_inventory_{datetime.now(timezone.utc):%Y%m%d_%H%M}.pdf"
-        send_document(_inventory_pdf(), filename, "📊 تقرير جرد المخزون التفصيلي", chat_id)
-        send_message("تم إرسال ملف الجرد. اختر تقريرًا آخر:", chat_id, with_menu=True)
-    elif normalized in (BUTTONS["low_stock"], "/low_stock"):
+        try:
+            send_document(_inventory_pdf(), filename, "📊 تقرير جرد المخزون التفصيلي", chat_id)
+            _record_report_delivery(kind="inventory", period="current", report_format="pdf", chat_id=chat_id, status="success", filename=filename)
+        except Exception as exc:
+            _record_report_delivery(kind="inventory", period="current", report_format="pdf", chat_id=chat_id, status="failed", error=exc, filename=filename)
+            raise
+        try:
+            send_message("تم إرسال ملف الجرد. اختر تقريرًا آخر:", chat_id, with_menu=True)
+        except Exception:
+            logger.warning("Telegram inventory menu follow-up failed", exc_info=True)
+    elif _is_button(normalized, "low_stock"):
         rows = _inventory_rows(low_only=True)
         text = "📦 المخزون المنخفض\n\n" + ("\n".join(f"{row['name']}: {row['quantity']:g} (الحد الأدنى {row['minimum']:g})" for row in rows) or "لا توجد منتجات منخفضة المخزون")
         send_message(text, chat_id, with_menu=True)
-    elif normalized in (BUTTONS["help"], "/help"):
+    elif _is_button(normalized, "help"):
         send_message("استخدم الأزرار لاختيار التقرير. المبيعات تُرسل كنص، والمشتريات والمصروفات وجرد المخزون التفصيلي تُرسل كملفات PDF. كشوف العملاء والموردين تُطبع من صفحات الكشوف داخل النظام.", chat_id, with_menu=True)
     else:
         send_message("لم أفهم الطلب. استخدم أزرار القائمة الرئيسية.", chat_id, with_menu=True)
@@ -361,8 +410,37 @@ def send_daily_report() -> dict:
     target = _chat_id()
     if not target:
         raise RuntimeError("TELEGRAM_CHAT_ID is not configured")
-    send_message("🌙 التقرير اليومي الساعة 10 مساءً بتوقيت اليمن\n\n" + _text_report("profit", "today"), target, with_menu=True)
+    try:
+        send_message("🌙 التقرير اليومي الساعة 10 مساءً بتوقيت اليمن\n\n" + _text_report("profit", "today"), target, with_menu=True)
+        _record_report_delivery(kind="profit", period="today", report_format="text", chat_id=target, status="success")
+    except Exception as exc:
+        _record_report_delivery(kind="profit", period="today", report_format="text", chat_id=target, status="failed", error=exc)
+        raise
     return {"ok": True, "chat_id": target}
+
+
+@router.get("/report-logs")
+def report_logs(
+    status: str | None = Query(None), kind: str | None = Query(None),
+    date_from: str | None = Query(None), date_to: str | None = Query(None),
+    limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+    db_conn=Depends(get_db), _u=Depends(require_admin),
+):
+    filt: dict[str, Any] = {}
+    if status in {"success", "failed"}: filt["status"] = status
+    if kind: filt["kind"] = kind
+    if date_from or date_to:
+        bounds: dict[str, Any] = {}
+        try:
+            if date_from: bounds["$gte"] = day_range_utc(datetime.fromisoformat(date_from).date())[0]
+            if date_to: bounds["$lte"] = day_range_utc(datetime.fromisoformat(date_to).date())[1]
+        except ValueError:
+            raise HTTPException(400, "صيغة التاريخ غير صحيحة")
+        filt["created_at"] = bounds
+    collection = db_conn[C.telegram_report_logs]
+    total = collection.count_documents(filt)
+    rows = list(collection.find(filt).sort("created_at", -1).skip(offset).limit(limit))
+    return {"total": total, "items": [{"id": row["_id"], **{key: row.get(key) for key in ("created_at", "kind", "period", "format", "chat_id", "status", "error", "filename")}} for row in rows]}
 
 
 @router.post("/webhook")
