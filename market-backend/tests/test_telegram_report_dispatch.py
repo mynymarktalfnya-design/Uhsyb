@@ -93,7 +93,7 @@ def test_menu_still_sends_when_legacy_keyboard_cleanup_fails(monkeypatch):
     monkeypatch.setattr(telegram, "_api", fake_api)
     result = telegram.send_message("اختبار", "test-chat", with_menu=True)
     assert result == {"ok": True}
-    assert calls == ["sendMessage", "sendMessage"]
+    assert calls == ["deleteMyCommands", "sendMessage", "sendMessage"]
 
 
 def test_report_delivery_log_records_success_and_failure(monkeypatch):

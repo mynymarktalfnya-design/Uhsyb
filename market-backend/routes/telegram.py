@@ -27,6 +27,7 @@ scheduled_router = APIRouter(prefix="/api/scheduled", tags=["scheduled"])
 
 YEMEN_TZ = ZoneInfo("Asia/Aden")
 TELEGRAM_API = "https://api.telegram.org/bot{}/{}"
+_command_menu_cleared = False
 
 BUTTONS = {
     "sales_today": "📈 مبيعات اليوم",
@@ -86,11 +87,24 @@ def _keyboard() -> dict:
     }
 
 
+def _clear_command_menu() -> None:
+    """Remove Telegram's slash-command suggestions; reports use inline buttons only."""
+    global _command_menu_cleared
+    if _command_menu_cleared:
+        return
+    try:
+        _api("deleteMyCommands", json={})
+        _command_menu_cleared = True
+    except Exception:
+        logger.warning("Unable to clear Telegram command menu", exc_info=True)
+
+
 def send_message(text: str, chat_id: str | None = None, with_menu: bool = False) -> dict:
     target = str(chat_id or _chat_id())
     if not target:
         raise RuntimeError("TELEGRAM_CHAT_ID is not configured")
     if with_menu:
+        _clear_command_menu()
         # Remove the legacy persistent Reply Keyboard left by older bot versions.
         # The visible menu is sent below as an Inline Keyboard inside the message.
         try:
