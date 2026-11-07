@@ -8,6 +8,7 @@ from __future__ import annotations
 import io
 import logging
 import os
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -361,7 +362,10 @@ def _send_requested_report(chat_id: str, kind: str, period: str, as_pdf: bool = 
 
 def _button_key(value: str) -> str:
     """Normalize legacy Reply Keyboard labels and current Inline labels."""
-    return "".join(ch for ch in str(value) if ch not in "📈💰💸📦📊❓🏠" and not ch.isspace())
+    return "".join(
+        ch for ch in unicodedata.normalize("NFKC", str(value))
+        if ch not in "📈💰💸📦📊❓🏠" and not ch.isspace() and unicodedata.category(ch) != "Cf"
+    )
 
 
 def _is_button(value: str, key: str) -> bool:
