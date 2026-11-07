@@ -381,7 +381,7 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
     <div
       dir="rtl"
       data-testid="pos-page"
-      className="pos-modern grid grid-cols-1 min-[800px]:grid-cols-[360px_minmax(0,1fr)] min-[1200px]:grid-cols-[410px_minmax(0,1fr)] min-h-0 overflow-hidden bg-[#0d0d1a] text-white"
+      className="pos-modern grid grid-cols-1 min-[800px]:grid-cols-[minmax(0,1fr)_42%] min-[1200px]:grid-cols-[minmax(0,1fr)_40%] min-h-0 overflow-hidden bg-[#0d0d1a] text-white"
       style={{ height: 'calc(100vh - 60px)' }}
     >
       {
