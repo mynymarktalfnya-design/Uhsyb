@@ -23,13 +23,22 @@ def _date_range(date_from: Optional[str], date_to: Optional[str]):
 
 def _returns_for_range(db, start, end):
     """Sum approved returns in [start, end] grouped by return_type."""
-    pipeline = [
-        {"$match": {"created_at": {"$gte": start, "$lte": end},
-                    "status": "approved", "deleted_at": None}},
-        {"$group": {"_id": "$return_type", "total": {"$sum": "$total"}, "count": {"$sum": 1}}},
-    ]
-    by_type = {r["_id"]: {"total": float(r["total"]), "count": int(r["count"])}
-               for r in db[C.sale_returns].aggregate(pipeline)}
+    rows = db[C.sale_returns].find({
+        "created_at": {"$gte": start, "$lte": end},
+        "status": "approved", "deleted_at": None,
+    }, {"total": 1, "return_type": 1, "payment_method": 1, "sale_id": 1})
+    by_type = {}
+    for row in rows:
+        method = row.get("payment_method")
+        if not method and row.get("sale_id"):
+            sale = db[C.sales].find_one({"_id": row["sale_id"]}, {"payment_method": 1}) or {}
+            method = sale.get("payment_method")
+        method = method or row.get("return_type")
+        if not method:
+            continue
+        item = by_type.setdefault(method, {"total": 0.0, "count": 0})
+        item["total"] += float(row.get("total", 0) or 0)
+        item["count"] += 1
     total_returns = sum(v["total"] for v in by_type.values())
     count_returns = sum(v["count"] for v in by_type.values())
     return total_returns, count_returns, by_type

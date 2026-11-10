@@ -11,7 +11,7 @@ Also supports:
   - Search:  GET  /api/sales-returns/search-sales
   - Exchanges: POST /api/sales-exchanges
 """
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date as _date
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from typing import List, Optional
@@ -21,6 +21,7 @@ from models import new_id, MovementType
 from utils.deps import require_cashier, require_manager
 from utils.audit import log_action
 from utils.accounting import customer_account_totals
+from utils.time import day_range_utc
 
 router = APIRouter(prefix="/api", tags=["sales-returns"])
 
@@ -109,6 +110,7 @@ def _enrich_return(db, r: dict) -> dict:
         "reason": r.get("reason"),
         "rejection_reason": r.get("rejection_reason"),
         "return_type": r.get("return_type"),
+        "payment_method": r.get("payment_method") or sale.get("payment_method"),
         "items": items,
         "creator_name": creator_name,
         "approver_name": approver_name,
@@ -243,6 +245,7 @@ def create_pending_return(
         "total": subtotal,
         "reason": payload.reason,
         "return_type": payload.return_type,
+        "payment_method": sale.get("payment_method"),
         "status": "pending",       # ← awaits manager approval
         "created_by": current["_id"],
         "approved_by": None,
@@ -285,6 +288,7 @@ def instant_return(
         "total": subtotal,
         "reason": payload.reason,
         "return_type": payload.return_type,
+        "payment_method": sale.get("payment_method"),
         "status": "approved",
         "created_by": current["_id"],
         "approved_by": current["_id"],
@@ -330,9 +334,15 @@ def list_returns(
     if date_from or date_to:
         rng = {}
         if date_from:
-            rng["$gte"] = datetime.fromisoformat(date_from.replace("Z", "+00:00"))
+            if len(date_from) == 10:
+                rng["$gte"] = day_range_utc(_date.fromisoformat(date_from))[0]
+            else:
+                rng["$gte"] = datetime.fromisoformat(date_from.replace("Z", "+00:00"))
         if date_to:
-            rng["$lte"] = datetime.fromisoformat(date_to.replace("Z", "+00:00"))
+            if len(date_to) == 10:
+                rng["$lte"] = day_range_utc(_date.fromisoformat(date_to))[1]
+            else:
+                rng["$lte"] = datetime.fromisoformat(date_to.replace("Z", "+00:00"))
         filt["created_at"] = rng
     rows = list(
         db[C.sale_returns].find(filt).sort("created_at", -1).limit(limit)
@@ -402,6 +412,12 @@ def approve_return(
     # regardless of how the refund is returned to the customer (cash or credit note).
     # The debt must always be cleared when goods are returned.
     orig_sale = db[C.sales].find_one({"_id": ret.get("sale_id")}, {"payment_method": 1, "customer_id": 1})
+    if orig_sale and not ret.get("payment_method"):
+        ret["payment_method"] = orig_sale.get("payment_method")
+        db[C.sale_returns].update_one(
+            {"_id": return_id},
+            {"$set": {"payment_method": ret["payment_method"], "updated_at": now}},
+        )
     if orig_sale and orig_sale.get("payment_method") == "credit" and ret.get("customer_id"):
         computed_balance = customer_account_totals(db, ret["customer_id"])["balance"]
         db[C.customers].update_one(

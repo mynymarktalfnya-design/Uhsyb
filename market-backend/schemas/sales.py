@@ -1,6 +1,6 @@
 """Pydantic schemas for POS sales."""
 from pydantic import BaseModel, Field
-from typing import Optional, List
+from typing import Optional, List, Dict
 from datetime import datetime
 from decimal import Decimal
 from models import SaleStatus
@@ -57,6 +57,7 @@ class SaleOut(BaseModel):
     items: List[SaleItemOut] = []
     created_at: datetime
     payment_balance: Optional[Decimal] = None
+    wallet_balances: Optional[Dict[str, Decimal]] = None
 
     class Config:
         from_attributes = True

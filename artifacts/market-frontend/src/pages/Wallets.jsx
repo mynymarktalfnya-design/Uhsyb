@@ -43,18 +43,21 @@ export default function Wallets() {
   const [dateTo, setDateTo]           = useState(todayStr);
   const [stats, setStats]             = useState(null);
   const [sales, setSales]             = useState([]);
+  const [returns, setReturns]         = useState([]);
   const [loading, setLoading]         = useState(true);
   const [selected, setSelected]       = useState(null); // selected payment method
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [statRes, salesRes] = await Promise.all([
+      const [statRes, salesRes, returnsRes] = await Promise.all([
         api.get('/reports/payment-methods', { params: { date_from: dateFrom, date_to: dateTo } }),
         api.get('/sales', { params: { date_from: dateFrom, date_to: dateTo, limit: 2000 } }),
+        api.get('/sales-returns', { params: { status: 'approved', date_from: dateFrom, date_to: dateTo, limit: 2000 } }),
       ]);
       setStats(statRes.data);
       setSales(salesRes.data || []);
+      setReturns(returnsRes.data || []);
     } catch (e) { console.error(e); }
     setLoading(false);
   }, [dateFrom, dateTo]);
@@ -66,6 +69,13 @@ export default function Wallets() {
   const filteredSales = selected
     ? sales.filter((s) => s.payment_method === selected)
     : sales;
+  const filteredReturns = selected
+    ? returns.filter((r) => (r.payment_method || r.return_type) === selected)
+    : returns;
+  const transactions = [
+    ...filteredSales.map((s) => ({ ...s, movementType: 'sale', movementAmount: Number(s.total) || 0 })),
+    ...filteredReturns.map((r) => ({ ...r, movementType: 'return', payment_method: r.payment_method || r.return_type, movementAmount: -(Number(r.total) || 0) })),
+  ].sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
 
   const pieData = (stats?.items || []).map((it) => ({
     name: methodMeta(it.method).label,
@@ -168,11 +178,14 @@ export default function Wallets() {
                     </Badge>
                   )}
                 </div>
-                <p className="text-xl font-extrabold text-slate-900">{fmt(found?.total || 0)} ر.ي</p>
+                <p className="text-xl font-extrabold text-slate-900">{fmt(found?.net_total ?? found?.total ?? 0)} ر.ي</p>
                 <div className="flex justify-between text-xs text-slate-400 mt-1">
-                  <span>{found?.count || 0} عملية</span>
+                  <span>{found?.count || 0} عملية بعد المرتجعات</span>
                   {found?.avg > 0 && <span>متوسط: {fmt(found.avg)}</span>}
                 </div>
+                {(found?.returns_total || 0) > 0 && (
+                  <p className="mt-1 text-[10px] font-semibold text-rose-500">مرتجعات: −{fmt(found.returns_total)} ر.ي</p>
+                )}
               </CardContent>
             </Card>
           );
@@ -250,7 +263,7 @@ export default function Wallets() {
               )}
             </h3>
             <div className="flex items-center gap-2">
-              <span className="text-sm text-slate-500">{filteredSales.length} فاتورة</span>
+              <span className="text-sm text-slate-500">{transactions.length} حركة</span>
               {selected && (
                 <button onClick={() => setSelected(null)}
                   className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-700 bg-slate-100 rounded-lg px-2 py-1">
@@ -273,7 +286,7 @@ export default function Wallets() {
                 </tr>
               </thead>
               <tbody>
-                {filteredSales.length === 0 ? (
+                {transactions.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="text-center py-12 text-slate-400">
                       <Receipt className="w-10 h-10 mx-auto mb-2 opacity-20" />
@@ -281,20 +294,21 @@ export default function Wallets() {
                     </td>
                   </tr>
                 ) : (
-                  filteredSales.slice(0, 200).map((s, i) => {
+                  transactions.slice(0, 200).map((s, i) => {
                     const m = methodMeta(s.payment_method);
                     const Icon = m.icon;
+                    const isReturn = s.movementType === 'return';
                     return (
                       <tr key={s.id || s._id || i}
                         className={`border-t transition-colors ${i % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'} hover:bg-slate-100`}>
-                        <td className="px-3 py-2.5 font-mono text-xs text-slate-700">{s.invoice_no || '—'}</td>
+                        <td className="px-3 py-2.5 font-mono text-xs text-slate-700">{isReturn ? (s.return_no || 'مرتجع') : (s.invoice_no || '—')}</td>
                         <td className="px-3 py-2.5 text-slate-800">{s.customer_name || 'عميل نقدي'}</td>
                         <td className="px-3 py-2.5 text-center">
                           <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${m.bg} ${m.text} border ${m.border}`}>
-                            <Icon className="w-3 h-3" />{m.label}
+                            <Icon className="w-3 h-3" />{isReturn ? `مرتجع — ${m.label}` : m.label}
                           </span>
                         </td>
-                        <td className="px-3 py-2.5 text-center font-bold text-slate-900">{fmt(s.total)} ر.ي</td>
+                        <td className={`px-3 py-2.5 text-center font-bold ${isReturn ? 'text-rose-600' : 'text-slate-900'}`}>{isReturn ? '−' : ''}{fmt(Math.abs(s.movementAmount))} ر.ي</td>
                         <td className="px-3 py-2.5 text-center text-xs text-slate-500">{fmtDate(s.created_at)}</td>
                         <td className="px-3 py-2.5 text-center text-xs text-slate-500">{s.created_by_name || '—'}</td>
                       </tr>
@@ -303,9 +317,9 @@ export default function Wallets() {
                 )}
               </tbody>
             </table>
-            {filteredSales.length > 200 && (
+            {transactions.length > 200 && (
               <p className="text-center text-xs text-slate-400 py-3">
-                يُعرض أول 200 سجل من أصل {filteredSales.length} — استخدم فلتر التاريخ لتضييق النتائج
+                يُعرض أول 200 سجل من أصل {transactions.length} — استخدم فلتر التاريخ لتضييق النتائج
               </p>
             )}
           </div>

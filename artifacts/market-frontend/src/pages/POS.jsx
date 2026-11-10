@@ -368,6 +368,7 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
         paymentMethod: payMethod,
         paymentLabel: PAYMENT_METHODS.find((method) => method.v === payMethod)?.l || payMethod,
         paymentBalance: data.payment_balance,
+        walletBalances: data.wallet_balances,
       });
       toast({ title: '✅ تم البيع', description: `${data.invoice_no} — ${fmt(data.total)} ر.ي` });
       setCart([]); setCreditCustomer(null); setPayMethod('cash'); setCartonMode(false);
@@ -516,6 +517,15 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
               <p className="mt-1 text-xs font-bold text-emerald-300">
                 الرصيد المسجل للمحفظة اليوم: {fmt(saleConfirmation.paymentBalance)} ر.ي
               </p>
+            )}
+            {saleConfirmation.walletBalances && (
+              <div className="mt-2 grid grid-cols-3 gap-1.5 text-[11px] font-bold text-emerald-100">
+                {[['jaib', 'جيب'], ['fluusak', 'فلوسك'], ['hasib', 'حاسب']].map(([key, label]) => (
+                  <span key={key} className="rounded-md bg-emerald-950/40 px-1.5 py-1 text-center">
+                    {label}: {fmt(saleConfirmation.walletBalances[key])} ر.ي
+                  </span>
+                ))}
+              </div>
             )}
           </div>
           <button

@@ -36,21 +36,44 @@ def _generate_invoice_no(db) -> str:
     return f"{prefix}{count + 1:05d}"
 
 
-def _wallet_balance_today(db, payment_method: str):
-    """Today's completed POS total for an electronic wallet."""
-    if payment_method not in WALLET_PAYMENT_METHODS:
-        return None
+def _wallet_balances_today(db):
+    """Net completed sales per wallet for the current business day."""
     start, end = day_range_utc(business_today())
-    rows = db[C.sales].find({
-        "payment_method": payment_method,
+    sales_rows = db[C.sales].find({
         "status": SaleStatus.completed.value,
         "deleted_at": None,
+        "payment_method": {"$in": list(WALLET_PAYMENT_METHODS)},
         "created_at": {"$gte": start, "$lte": end},
-    }, {"total": 1})
-    return round(sum(float(row.get("total", 0) or 0) for row in rows), 2)
+    }, {"total": 1, "payment_method": 1})
+    balances = {method: 0.0 for method in WALLET_PAYMENT_METHODS}
+    for row in sales_rows:
+        method = row.get("payment_method")
+        balances[method] += float(row.get("total", 0) or 0)
+
+    return_rows = db[C.sale_returns].find({
+        "status": "approved",
+        "deleted_at": None,
+        "created_at": {"$gte": start, "$lte": end},
+    }, {"total": 1, "return_type": 1, "payment_method": 1, "sale_id": 1})
+    for row in return_rows:
+        method = row.get("payment_method")
+        if not method and row.get("sale_id"):
+            original = db[C.sales].find_one({"_id": row["sale_id"]}, {"payment_method": 1}) or {}
+            method = original.get("payment_method") or row.get("return_type")
+        if method in balances:
+            balances[method] -= float(row.get("total", 0) or 0)
+
+    return {method: round(max(0.0, amount), 2) for method, amount in balances.items()}
+
+
+def _wallet_balance_today(db, payment_method: str):
+    if payment_method not in WALLET_PAYMENT_METHODS:
+        return None
+    return _wallet_balances_today(db).get(payment_method, 0.0)
 
 
 def _sale_to_out(s, db, include_payment_balance=False) -> dict:
+    wallet_balances = _wallet_balances_today(db) if include_payment_balance else None
     items_docs = list(db[C.sale_items].find({"sale_id": s["_id"]}))
     items = []
     for it in items_docs:
@@ -73,7 +96,8 @@ def _sale_to_out(s, db, include_payment_balance=False) -> dict:
         "payment_method": s.get("payment_method"), "status": s.get("status", "completed"),
         "items": [SaleItemOut.model_validate(i) for i in items],
         "created_at": s["created_at"],
-        "payment_balance": _wallet_balance_today(db, s.get("payment_method")) if include_payment_balance else None,
+        "payment_balance": wallet_balances.get(s.get("payment_method")) if wallet_balances else None,
+        "wallet_balances": wallet_balances,
     })
 
 
