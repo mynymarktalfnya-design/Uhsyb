@@ -367,6 +367,7 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
         total: data.total,
         paymentMethod: payMethod,
         paymentLabel: PAYMENT_METHODS.find((method) => method.v === payMethod)?.l || payMethod,
+        paymentBalance: data.payment_balance,
       });
       toast({ title: '✅ تم البيع', description: `${data.invoice_no} — ${fmt(data.total)} ر.ي` });
       setCart([]); setCreditCustomer(null); setPayMethod('cash'); setCartonMode(false);
@@ -511,6 +512,11 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
             <p className="mt-0.5 truncate text-xs text-emerald-200/90">
               الفاتورة {saleConfirmation.invoiceNo} — {saleConfirmation.paymentLabel} — {fmt(saleConfirmation.total)} ر.ي
             </p>
+            {saleConfirmation.paymentBalance != null && (
+              <p className="mt-1 text-xs font-bold text-emerald-300">
+                الرصيد المسجل للمحفظة اليوم: {fmt(saleConfirmation.paymentBalance)} ر.ي
+              </p>
+            )}
           </div>
           <button
             type="button"

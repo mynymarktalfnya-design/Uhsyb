@@ -56,6 +56,7 @@ class SaleOut(BaseModel):
     status: SaleStatus
     items: List[SaleItemOut] = []
     created_at: datetime
+    payment_balance: Optional[Decimal] = None
 
     class Config:
         from_attributes = True

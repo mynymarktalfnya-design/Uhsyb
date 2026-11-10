@@ -19,6 +19,7 @@ router = APIRouter(prefix="/api", tags=["sales"])
 
 VALID_PAYMENT_METHODS = {"cash", "jaib", "fluusak", "hasib", "banki",
                           "bank_transfer", "credit", "card"}
+WALLET_PAYMENT_METHODS = {"jaib", "fluusak", "hasib"}
 
 
 def _stock_quantity(item, product) -> float:
@@ -35,7 +36,21 @@ def _generate_invoice_no(db) -> str:
     return f"{prefix}{count + 1:05d}"
 
 
-def _sale_to_out(s, db) -> dict:
+def _wallet_balance_today(db, payment_method: str):
+    """Today's completed POS total for an electronic wallet."""
+    if payment_method not in WALLET_PAYMENT_METHODS:
+        return None
+    start, end = day_range_utc(business_today())
+    rows = db[C.sales].find({
+        "payment_method": payment_method,
+        "status": SaleStatus.completed.value,
+        "deleted_at": None,
+        "created_at": {"$gte": start, "$lte": end},
+    }, {"total": 1})
+    return round(sum(float(row.get("total", 0) or 0) for row in rows), 2)
+
+
+def _sale_to_out(s, db, include_payment_balance=False) -> dict:
     items_docs = list(db[C.sale_items].find({"sale_id": s["_id"]}))
     items = []
     for it in items_docs:
@@ -58,6 +73,7 @@ def _sale_to_out(s, db) -> dict:
         "payment_method": s.get("payment_method"), "status": s.get("status", "completed"),
         "items": [SaleItemOut.model_validate(i) for i in items],
         "created_at": s["created_at"],
+        "payment_balance": _wallet_balance_today(db, s.get("payment_method")) if include_payment_balance else None,
     })
 
 
@@ -72,7 +88,7 @@ def create_sale(payload: SaleCreate, request: Request,
             "deleted_at": None,
         })
         if previous:
-            return _sale_to_out(previous, db)
+            return _sale_to_out(previous, db, include_payment_balance=True)
     if payload.payment_method not in VALID_PAYMENT_METHODS:
         raise HTTPException(status_code=400, detail="Invalid payment method")
     if payload.payment_method == "credit" and not payload.customer_id:
@@ -247,7 +263,7 @@ def create_sale(payload: SaleCreate, request: Request,
                       "customer_id": payload.customer_id}, request=request)
 
     s = db[C.sales].find_one({"_id": sale_id})
-    return _sale_to_out(s, db)
+    return _sale_to_out(s, db, include_payment_balance=True)
 
 
 @router.get("/sales", response_model=List[SaleOut])
