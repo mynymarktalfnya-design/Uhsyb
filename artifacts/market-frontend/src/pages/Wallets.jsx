@@ -32,11 +32,10 @@ const METHODS = [
 const PIE_COLORS = METHODS.map((m) => m.color);
 
 function todayStr() {
-  return new Date().toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Aden' }).format(new Date());
 }
 function monthStartStr() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+  return `${todayStr().slice(0, 7)}-01`;
 }
 
 export default function Wallets() {
@@ -52,7 +51,7 @@ export default function Wallets() {
     try {
       const [statRes, salesRes] = await Promise.all([
         api.get('/reports/payment-methods', { params: { date_from: dateFrom, date_to: dateTo } }),
-        api.get('/sales', { params: { date_from: dateFrom, date_to: `${dateTo}T23:59:59`, limit: 2000 } }),
+        api.get('/sales', { params: { date_from: dateFrom, date_to: dateTo, limit: 2000 } }),
       ]);
       setStats(statRes.data);
       setSales(salesRes.data || []);

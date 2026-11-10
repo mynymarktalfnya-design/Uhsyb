@@ -17,6 +17,10 @@ const PAYMENT_LABELS = {
   banki: 'بنكي', bank_transfer: 'تحويل بنكي', credit: 'آجل',
 };
 
+const businessToday = () => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Aden',
+}).format(new Date());
+
 const WALLET_METHODS  = new Set(['jaib', 'fluusak', 'hasib']);
 const BANK_METHODS    = new Set(['banki', 'bank_transfer']);
 
@@ -27,9 +31,8 @@ const STATUS_LABEL = {
 };
 
 const Sales = () => {
-  const today      = new Date().toISOString().split('T')[0];
-  const firstMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
-    .toISOString().split('T')[0];
+  const today      = businessToday();
+  const firstMonth = `${today.slice(0, 7)}-01`;
 
   const [sales, setSales]         = useState([]);
   const [returns, setReturns]     = useState([]);
@@ -43,7 +46,10 @@ const Sales = () => {
     try {
       const params = {};
       if (from) params.date_from = from;
-      if (to)   params.date_to   = to + 'T23:59:59';
+      // The API treats a date-only value as the complete business day.
+      // Sending a timezone-less datetime here made the sales list empty
+      // while the payment-method report still showed the same transactions.
+      if (to)   params.date_to   = to;
       const [salesRes, retRes] = await Promise.all([
         api.get('/sales', { params }),
         api.get('/sales-returns', { params: { status: 'approved', date_from: from, date_to: to } })
