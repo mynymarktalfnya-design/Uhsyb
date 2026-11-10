@@ -134,6 +134,7 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
   const barcodeTimerRef = useRef(null);
   const lastBarcodeRef = useRef('');
   const [lastInvoice,      setLastInvoice]      = useState(null);
+  const [saleConfirmation, setSaleConfirmation] = useState(null);
 
   /* clock */
   const [now,              setNow]              = useState(new Date());
@@ -361,6 +362,12 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
         discount_amount: effectiveDiscount,
       }, { headers: { 'Idempotency-Key': saleRequestKeyRef.current } });
       setLastInvoice(data);
+      setSaleConfirmation({
+        invoiceNo: data.invoice_no,
+        total: data.total,
+        paymentMethod: payMethod,
+        paymentLabel: PAYMENT_METHODS.find((method) => method.v === payMethod)?.l || payMethod,
+      });
       toast({ title: '✅ تم البيع', description: `${data.invoice_no} — ${fmt(data.total)} ر.ي` });
       setCart([]); setCreditCustomer(null); setPayMethod('cash'); setCartonMode(false);
       saleRequestKeyRef.current = null;
@@ -487,6 +494,34 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
           </div>
         </div>
       </div>
+
+      {saleConfirmation && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="pos-sale-confirmation"
+          className="mx-3 mt-2 flex flex-shrink-0 items-center gap-3 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3 py-2.5 text-emerald-100 shadow-lg shadow-emerald-950/20"
+        >
+          <CheckCircle2 className="h-6 w-6 flex-shrink-0 text-emerald-400" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-extrabold">
+              تم تسجيل البيع بنجاح في سجل المبيعات
+              {['jaib', 'fluusak', 'hasib'].includes(saleConfirmation.paymentMethod) && ' ومحفظة الدفع'}
+            </p>
+            <p className="mt-0.5 truncate text-xs text-emerald-200/90">
+              الفاتورة {saleConfirmation.invoiceNo} — {saleConfirmation.paymentLabel} — {fmt(saleConfirmation.total)} ر.ي
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSaleConfirmation(null)}
+            aria-label="إغلاق تأكيد البيع"
+            className="rounded-lg p-1 text-emerald-200 transition hover:bg-emerald-400/20 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* ══════ SEARCH ═══════════════════════════════════════════════ */}
       <div className="pos-search-strip flex-shrink-0 px-3 py-2 relative">
