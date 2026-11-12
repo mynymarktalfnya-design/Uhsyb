@@ -78,3 +78,10 @@ def test_shared_inventory_renderer_is_profit_free_and_has_required_columns():
     assert "عدد القطع" in source
     assert "عدد الكراتين" in source
     assert "قطعة/كرتون" in source
+
+
+def test_inventory_renderer_uses_readable_typography_and_contrast():
+    source = Path(__file__).parents[1].joinpath("inventory_audit_report.py").read_text(encoding="utf-8")
+    assert 'fontSize=8.2' in source
+    assert '#0b2340' in source
+    assert '#eef4f8' in source
