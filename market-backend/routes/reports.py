@@ -549,7 +549,7 @@ def monthly_financial(
 def low_stock(db = Depends(get_db), _u = Depends(require_manager)):
     rows = list(db[C.products].find({"deleted_at": None, "is_active": True}))
     threshold = get_alert_settings(db)["low_stock_threshold"]
-    out = [{"id": p["_id"], "name": p["name"], "current_stock": p.get("current_stock", 0),
+    out = [{"id": p["_id"], "sku": p.get("sku"), "name": p["name"], "current_stock": p.get("current_stock", 0),
             "min_stock_level": p.get("min_stock_level", 0)}
            for p in rows
            if float(p.get("current_stock", 0) or 0) <= threshold or

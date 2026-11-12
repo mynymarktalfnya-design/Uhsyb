@@ -18,7 +18,7 @@ const StockAlerts = () => {
     try {
       const [expRes, prodRes] = await Promise.all([
         api.get('/products/expiry-report', { params: { days: 90 } }),
-        api.get('/pos/products', { params: { limit: 2000 } }),
+        api.get('/reports/low-stock'),
       ]);
 
       // منتجات الصلاحية — الاستجابة كائن يحتوي على soon[] و expired[]
@@ -33,12 +33,10 @@ const StockAlerts = () => {
       });
       setExpiryProducts(allExpiry);
 
-      // منتجات نفد مخزونها أو مخزونها منخفض
-      const all = prodRes.data || [];
+      // الخادم يعيد التنبيهات الفعلية فقط؛ لا نحمل كتالوج المنتجات الكامل لحساب المشرف.
+      const alerts = prodRes.data || [];
       setLowStockProducts(
-        all
-          .filter((p) => Number(p.current_stock) <= Math.max(0, Number(p.min_stock_level) || 0) || Number(p.current_stock) <= 0)
-          .sort((a, b) => Number(a.current_stock) - Number(b.current_stock))
+        alerts.sort((a, b) => Number(a.current_stock) - Number(b.current_stock))
       );
     } catch (e) {
       console.error('StockAlerts load error', e);
@@ -123,7 +121,6 @@ const StockAlerts = () => {
                     <th className="px-4 py-3 text-right font-semibold">اسم المنتج</th>
                     <th className="px-4 py-3 text-center font-semibold">المخزون الحالي</th>
                     <th className="px-4 py-3 text-center font-semibold">الحد الأدنى</th>
-                    <th className="px-4 py-3 text-center font-semibold">سعر البيع</th>
                     <th className="px-4 py-3 text-center font-semibold">الحالة</th>
                   </tr>
                 </thead>
@@ -149,9 +146,6 @@ const StockAlerts = () => {
                         </td>
                         <td className="px-4 py-3 text-center text-slate-500 font-semibold">
                           {fmt(p.min_stock_level)}
-                        </td>
-                        <td className="px-4 py-3 text-center font-bold text-emerald-700">
-                          {fmt(p.sale_price)} ر.ي
                         </td>
                         <td className="px-4 py-3 text-center">
                           {isOut ? (
