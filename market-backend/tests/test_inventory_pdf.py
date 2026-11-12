@@ -8,6 +8,7 @@ os.environ["ALLOW_MONGOMOCK"] = "true"
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
 from routes import telegram
+import inventory_audit_report
 
 
 class FakeProducts:
@@ -30,10 +31,17 @@ class FakeProducts:
         ]
 
 
+class FakeBarcodes:
+    def find(self, *_args, **_kwargs):
+        return []
+
+
 class FakeDb:
     def __getitem__(self, key):
         if key == telegram.C.products:
             return FakeProducts()
+        if key == telegram.C.barcodes:
+            return FakeBarcodes()
         raise AssertionError(f"unexpected collection: {key}")
 
 
@@ -60,7 +68,13 @@ def test_telegram_inventory_report_excludes_profit_columns():
     report_source = source[start:end]
     assert "الربح" not in report_source
     assert "مع الأرباح" not in report_source
-    assert "قيمة المخزون بالتكلفة" in report_source
-    assert "عدد القطع" in report_source
-    assert "عدد الكراتين المكافئة" in report_source
-    assert "قطع/كرتون" in report_source
+    assert "render_inventory_pdf" in report_source
+
+
+def test_shared_inventory_renderer_is_profit_free_and_has_required_columns():
+    source = Path(__file__).parents[1].joinpath("inventory_audit_report.py").read_text(encoding="utf-8")
+    assert "الربح" not in source
+    assert "قيمة المخزون بالتكلفة" in source
+    assert "عدد القطع" in source
+    assert "عدد الكراتين" in source
+    assert "قطعة/كرتون" in source

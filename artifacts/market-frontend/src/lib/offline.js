@@ -9,8 +9,9 @@
  */
 
 const DB_NAME = 'mmf-offline-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const QUEUE_STORE = 'sync_queue';
+const CACHE_STORE = 'response_cache';
 
 /** Open IndexedDB (lazy) */
 function openDB() {
@@ -20,6 +21,9 @@ function openDB() {
       const db = req.result;
       if (!db.objectStoreNames.contains(QUEUE_STORE)) {
         db.createObjectStore(QUEUE_STORE, { keyPath: 'id', autoIncrement: true });
+      }
+      if (!db.objectStoreNames.contains(CACHE_STORE)) {
+        db.createObjectStore(CACHE_STORE, { keyPath: 'key' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -46,6 +50,30 @@ export async function enqueueRequest({ url, method, body, headers }) {
   } catch (e) {
     console.warn('enqueueRequest failed:', e);
   }
+}
+
+/** Cache successful JSON GET responses so read-only screens remain useful offline. */
+export async function cacheResponse(key, data, headers = {}) {
+  try {
+    const db = await openDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(CACHE_STORE, 'readwrite');
+      const req = tx.objectStore(CACHE_STORE).put({ key, data, headers, ts: Date.now() });
+      req.onsuccess = resolve;
+      req.onerror = () => reject(req.error);
+    });
+  } catch (e) { console.warn('cacheResponse failed:', e); }
+}
+
+export async function readCachedResponse(key) {
+  try {
+    const db = await openDB();
+    return await new Promise((resolve, reject) => {
+      const req = db.transaction(CACHE_STORE, 'readonly').objectStore(CACHE_STORE).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch { return null; }
 }
 
 /** List queued mutations */
@@ -75,7 +103,21 @@ export async function removeFromQueue(id) {
 }
 
 /** Replay queued mutations sequentially. Returns counts. */
-export async function flushQueue() {
+async function notifySyncComplete(success, failed) {
+  if (!success || typeof window === 'undefined') return false;
+  try {
+    const base = process.env.REACT_APP_BACKEND_URL || '';
+    const token = localStorage.getItem('mm_token');
+    const response = await fetch(`${base}/api/telegram/offline-sync-notice`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ success, failed, device: navigator.userAgent.slice(0, 80) }),
+    });
+    return response.ok;
+  } catch { return false; }
+}
+
+export async function flushQueue({ notify = true } = {}) {
   const items = await listQueue();
   let success = 0, failed = 0;
   for (const item of items) {
@@ -90,16 +132,14 @@ export async function flushQueue() {
         success += 1;
       } else {
         failed += 1;
-        // Drop on permanent failure (4xx)
-        if (res.status >= 400 && res.status < 500) {
-          await removeFromQueue(item.id);
-        }
+        // Keep failures visible for retry/manual resolution; never lose a sale silently.
       }
     } catch {
       failed += 1;
       // Keep in queue for next round (network still down)
     }
   }
+  if (notify && success > 0) await notifySyncComplete(success, failed);
   return { success, failed };
 }
 

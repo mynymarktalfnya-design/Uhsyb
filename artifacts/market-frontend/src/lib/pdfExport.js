@@ -278,9 +278,9 @@ function stampHtml(status) {
 function infoRow(label, value, opts = {}) {
   const color = opts.color || BRAND.dark;
   return `
-    <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed #e2e8f0;font-size:12.5px;">
-      <span style="color:#64748b;">${label}</span>
-      <span style="font-weight:700;color:${color};">${value ?? '—'}</span>
+    <div dir="rtl" style="display:flex;flex-direction:row;align-items:baseline;gap:12px;min-height:28px;padding:6px 0;border-bottom:1px dashed #e2e8f0;font-size:12.5px;direction:rtl;unicode-bidi:plaintext;text-align:right;">
+      <span style="flex:0 0 38%;color:#64748b;text-align:right;white-space:nowrap;">${label}</span>
+      <span style="flex:1;min-width:0;font-weight:700;color:${color};text-align:left;direction:rtl;unicode-bidi:plaintext;overflow-wrap:anywhere;">${value ?? '—'}</span>
     </div>
   `;
 }
@@ -684,7 +684,7 @@ export async function exportCustomerSummaryPDF(opts) {
     </div>`).join('');
   const periodLabel = opts.dateFrom && opts.dateTo ? `${arabicDate(opts.dateFrom)} → ${arabicDate(opts.dateTo)}` : 'كل المعاملات';
   const html = `
-    <div style="background:#fff;padding-bottom:18px;direction:rtl;">
+    <div dir="rtl" style="background:#fff;padding-bottom:18px;direction:rtl;unicode-bidi:plaintext;text-align:right;">
       ${brandHeaderHtml({ title: opts.title || 'كشف حساب عميل مختصر', voucherNo: opts.name || '', dateLabel: periodLabel })}
       <div style="padding:18px 24px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
         ${infoRow('اسم العميل', opts.name || '—')}${infoRow('رقم الجوال', opts.phone || '—')}
@@ -728,7 +728,7 @@ export async function exportSupplierSummaryPDF(opts) {
     ['المستحق للتاجر', summary.balance, '#7c3aed'],
   ].map(([label, value, color]) => `<div style="flex:1;background:linear-gradient(135deg,${color},${BRAND.dark});color:#fff;padding:12px;border-radius:10px;text-align:center;"><div style="font-size:10px;opacity:.85;">${label}</div><div style="font-size:18px;font-weight:900;margin-top:3px;">${money(value)} <span style="font-size:11px;">ريال</span></div></div>`).join('');
   const html = `
-    <div style="background:#fff;padding-bottom:18px;direction:rtl;">
+    <div dir="rtl" style="background:#fff;padding-bottom:18px;direction:rtl;unicode-bidi:plaintext;text-align:right;">
       ${brandHeaderHtml({ title: 'ملخص كشف حساب تاجر', voucherNo: opts.reportNo || '', dateLabel: periodLabel })}
       <div style="padding:18px 24px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
         ${infoRow('اسم التاجر', supplier.name || '—')}
@@ -740,7 +740,7 @@ export async function exportSupplierSummaryPDF(opts) {
       </div>
       <div style="padding:0 24px 14px;display:flex;gap:8px;">${kpis}</div>
       <div style="margin:0 24px;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">
-        <table style="width:100%;border-collapse:collapse;font-size:11px;">
+        <table dir="rtl" style="width:100%;border-collapse:collapse;font-size:11px;direction:rtl;unicode-bidi:plaintext;text-align:right;">
           <thead><tr style="background:${BRAND.dark};color:#fff;"><th style="padding:9px;">تاريخ الحركة</th><th style="padding:9px;">نوع الحركة</th><th style="padding:9px;">رقم الفاتورة</th><th style="padding:9px;">رقم الدفعة</th><th style="padding:9px;">المبلغ</th><th style="padding:9px;">الرصيد</th></tr></thead>
           <tbody>${rowsHtml}</tbody>
         </table>

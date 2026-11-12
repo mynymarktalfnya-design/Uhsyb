@@ -16,10 +16,12 @@ from zoneinfo import ZoneInfo
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
 from database import C, db, get_db
+from inventory_audit_report import build_inventory_snapshot, render_inventory_pdf
 from utils.time import day_range_utc, month_range_utc
-from utils.deps import require_admin
+from utils.deps import get_current_user, require_admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/telegram", tags=["telegram"])
@@ -53,6 +55,12 @@ def _chat_id() -> str:
         os.environ.get("TELEGRAM_CHAT_ID", "").strip()
         or os.environ.get("TELEGRAMCHATID", "").strip()
     )
+
+
+class OfflineSyncNotice(BaseModel):
+    success: int = Field(ge=1, le=10000)
+    failed: int = Field(default=0, ge=0, le=10000)
+    device: str | None = Field(default=None, max_length=80)
 
 
 def _api(method: str, **kwargs: Any) -> dict:
@@ -283,79 +291,14 @@ def _rtl(value: str) -> str:
 
 
 def _inventory_pdf() -> bytes:
-    """Create an Arabic inventory count/cost table without any profit data."""
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4, landscape
-    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-    from reportlab.lib.units import mm
-    from reportlab.lib.enums import TA_CENTER, TA_RIGHT
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-    from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.ttfonts import TTFont
-
-    font_path = os.environ.get("TELEGRAM_PDF_FONT", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
-    font = "Helvetica"
-    if Path(font_path).exists():
-        try:
-            pdfmetrics.registerFont(TTFont("UhsybFont", font_path))
-            font = "UhsybFont"
-        except Exception:
-            pass
-
-    styles = getSampleStyleSheet()
-    title_style = ParagraphStyle("InventoryTitle", parent=styles["Title"], fontName=font, fontSize=16, leading=20, alignment=TA_RIGHT)
-    cell_style = ParagraphStyle("InventoryCell", parent=styles["Normal"], fontName=font, fontSize=7.5, leading=9, alignment=TA_RIGHT)
-    header_style = ParagraphStyle("InventoryHeader", parent=cell_style, fontSize=7, leading=8, alignment=TA_CENTER, textColor=colors.white)
-
-    def cell(value, style=cell_style):
-        return Paragraph(_rtl(str(value)), style)
-
-    rows = list(db[C.products].find({"deleted_at": None}).sort("name", 1))
-    table_rows = [[
-        cell("كود المنتج", header_style), cell("اسم المنتج", header_style),
-        cell("وحدة البيع", header_style), cell("قطع/كرتون", header_style),
-        cell("عدد القطع", header_style), cell("عدد الكراتين المكافئة", header_style),
-        cell("السعر الأصلي", header_style),
-        cell("قيمة المخزون بالتكلفة", header_style),
-    ]]
-    total_cost = total_qty = total_cartons = 0.0
-    for product in rows:
-        qty = float(product.get("current_stock", 0) or 0)
-        pieces_per_carton = max(1, int(product.get("pieces_per_carton", 1) or 1))
-        cartons = qty / pieces_per_carton
-        original = float(product.get("cost_price", 0) or 0)
-        stock_cost = qty * original
-        total_qty += qty
-        total_cartons += cartons
-        total_cost += stock_cost
-        table_rows.append([
-            cell(product.get("sku") or "-"), cell(product.get("name") or "-"),
-            cell("كرتون" if product.get("unit") == "carton" else "قطعة"),
-            cell(f"{pieces_per_carton:g}"), cell(f"{qty:g}"), cell(f"{cartons:.2f}"),
-            cell(_money(original)), cell(_money(stock_cost)),
-        ])
-    table_rows.append([
-        cell("الإجمالي", header_style), cell(f"عدد المنتجات: {len(rows)}", header_style),
-        cell("-", header_style), cell("-", header_style), cell(f"{total_qty:g}", header_style),
-        cell(f"{total_cartons:.2f}", header_style), cell("-", header_style), cell(_money(total_cost), header_style),
-    ])
-
-    stream = io.BytesIO()
-    doc = SimpleDocTemplate(stream, pagesize=landscape(A4), rightMargin=10 * mm, leftMargin=10 * mm, topMargin=10 * mm, bottomMargin=10 * mm)
-    table = Table(table_rows, repeatRows=1, colWidths=[23*mm, 58*mm, 24*mm, 23*mm, 25*mm, 31*mm, 27*mm, 45*mm])
-    table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#17324d")),
-        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#d9edf7")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#9aaabd")),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#f4f7fa")]),
-        ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-    ]))
-    story = [Paragraph(_rtl("جرد المخزون — الكميات والتكلفة فقط"), title_style), Spacer(1, 5 * mm), table]
-    doc.build(story)
-    return stream.getvalue()
+    """Return the exact same professional, profit-free PDF used by the system."""
+    snapshot = build_inventory_snapshot(
+        db,
+        audit_no=f"TG-{datetime.now(YEMEN_TZ):%Y%m%d-%H%M%S}",
+        actor_name="Telegram",
+        branch="ميني ماركت الفنية",
+    )
+    return render_inventory_pdf(snapshot)
 
 
 def _send_requested_report(chat_id: str, kind: str, period: str, as_pdf: bool = False):
@@ -514,3 +457,23 @@ def scheduled_daily_report():
 @router.get("/status")
 def status():
     return {"configured": bool(_token() and _chat_id()), "bot_token_configured": bool(_token()), "chat_id_configured": bool(_chat_id())}
+
+
+@router.post("/offline-sync-notice")
+def offline_sync_notice(payload: OfflineSyncNotice, _u=Depends(get_current_user)):
+    """Notify the configured Telegram chat when queued offline mutations sync."""
+    target = _chat_id()
+    if not target or not _token():
+        return {"ok": False, "sent": False, "reason": "telegram_not_configured"}
+    device = f"\nالجهاز: {payload.device}" if payload.device else ""
+    failed = f"\nتعذر إرسال: {payload.failed} عملية" if payload.failed else ""
+    text = (
+        "✅ عاد الاتصال بالإنترنت وتمت مزامنة العمليات المحلية.\n\n"
+        f"تمت المزامنة بنجاح: {payload.success} عملية{failed}{device}"
+    )
+    try:
+        send_message(text, target, with_menu=False)
+        return {"ok": True, "sent": True, "success": payload.success, "failed": payload.failed}
+    except Exception as exc:
+        logger.warning("Offline sync Telegram notice failed", exc_info=True)
+        return {"ok": False, "sent": False, "reason": str(exc)[:160]}

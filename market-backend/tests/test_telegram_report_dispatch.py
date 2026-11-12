@@ -125,3 +125,20 @@ def test_legacy_reply_keyboard_labels_with_trailing_emoji_are_supported(monkeypa
     telegram._handle_text("test-chat", "جرد المخزون 📊")
     assert any("sales:today" in value for value in sent)
     assert any("تم إرسال ملف الجرد" in value for value in sent)
+
+
+def test_offline_sync_notice_sends_reconnect_message(monkeypatch):
+    sent = []
+    monkeypatch.setattr(telegram, "_token", lambda: "configured")
+    monkeypatch.setattr(telegram, "_chat_id", lambda: "test-chat")
+    monkeypatch.setattr(telegram, "send_message", lambda text, chat_id=None, with_menu=False: sent.append((text, chat_id, with_menu)) or {"ok": True})
+
+    result = telegram.offline_sync_notice(
+        telegram.OfflineSyncNotice(success=3, failed=1, device="POS test"),
+        _u={"id": "admin"},
+    )
+
+    assert result == {"ok": True, "sent": True, "success": 3, "failed": 1}
+    assert sent and sent[0][1:] == ("test-chat", False)
+    assert "عاد الاتصال بالإنترنت" in sent[0][0]
+    assert "3 عملية" in sent[0][0]

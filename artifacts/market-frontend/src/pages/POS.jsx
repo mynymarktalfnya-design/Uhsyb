@@ -361,16 +361,21 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
         payment_method: payMethod,
         discount_amount: effectiveDiscount,
       }, { headers: { 'Idempotency-Key': saleRequestKeyRef.current } });
+      const queuedOffline = Boolean(data?._offline_queued);
       setLastInvoice(data);
       setSaleConfirmation({
-        invoiceNo: data.invoice_no,
+        invoiceNo: queuedOffline ? 'بانتظار المزامنة' : data.invoice_no,
         total: data.total,
         paymentMethod: payMethod,
         paymentLabel: PAYMENT_METHODS.find((method) => method.v === payMethod)?.l || payMethod,
         paymentBalance: data.payment_balance,
         walletBalances: data.wallet_balances,
+        offlineQueued: queuedOffline,
       });
-      toast({ title: '✅ تم البيع', description: `${data.invoice_no} — ${fmt(data.total)} ر.ي` });
+      toast({
+        title: queuedOffline ? 'تم حفظ البيع محليًا' : '✅ تم البيع',
+        description: queuedOffline ? 'سيتم إرساله تلقائيًا عند عودة الاتصال' : `${data.invoice_no} — ${fmt(data.total)} ر.ي`,
+      });
       setCart([]); setCreditCustomer(null); setPayMethod('cash'); setCartonMode(false);
       saleRequestKeyRef.current = null;
       api.get('/pos/products', { params: { limit: 500 } }).then((r) => setAllProducts(r.data)).catch(() => {});
@@ -502,15 +507,15 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
           role="status"
           aria-live="polite"
           data-testid="pos-sale-confirmation"
-          className="mx-3 mt-2 flex flex-shrink-0 items-center gap-3 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3 py-2.5 text-emerald-100 shadow-lg shadow-emerald-950/20"
+          className={`mx-3 mt-2 flex flex-shrink-0 items-center gap-3 rounded-xl border px-3 py-2.5 shadow-lg shadow-emerald-950/20 ${saleConfirmation.offlineQueued ? 'border-amber-400/60 bg-amber-500/15 text-amber-100' : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'}`}
         >
-          <CheckCircle2 className="h-6 w-6 flex-shrink-0 text-emerald-400" />
+          <CheckCircle2 className={`h-6 w-6 flex-shrink-0 ${saleConfirmation.offlineQueued ? 'text-amber-300' : 'text-emerald-400'}`} />
           <div className="min-w-0 flex-1">
             <p className="text-sm font-extrabold">
-              تم تسجيل البيع بنجاح في سجل المبيعات
+              {saleConfirmation.offlineQueued ? 'تم حفظ البيع محليًا بانتظار المزامنة' : 'تم تسجيل البيع بنجاح في سجل المبيعات'}
               {['jaib', 'fluusak', 'hasib'].includes(saleConfirmation.paymentMethod) && ' ومحفظة الدفع'}
             </p>
-            <p className="mt-0.5 truncate text-xs text-emerald-200/90">
+            <p className={`mt-0.5 truncate text-xs ${saleConfirmation.offlineQueued ? 'text-amber-200/90' : 'text-emerald-200/90'}`}>
               الفاتورة {saleConfirmation.invoiceNo} — {saleConfirmation.paymentLabel} — {fmt(saleConfirmation.total)} ر.ي
             </p>
             {saleConfirmation.paymentBalance != null && (

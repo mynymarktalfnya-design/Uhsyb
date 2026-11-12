@@ -1,6 +1,7 @@
 /* Print styles for receipts and statements */
 @media print {
   @page { size: A4; margin: 12mm; }
+  @page statement { size: A4 landscape; margin: 10mm; }
   html, body { direction: rtl !important; unicode-bidi: embed; font-family: "Noto Kufi Arabic", "Tajawal", "Cairo", Tahoma, Arial, sans-serif !important; }
   body * { visibility: hidden; }
   .print-only, .print-only * { visibility: visible; }
@@ -9,7 +10,7 @@
   .print-only-block { position: absolute; left: 0; top: 0; width: 100%; }
   .no-print { display: none !important; }
   body { background: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .statement-print { width: 100% !important; box-shadow: none !important; border: 0 !important; direction: rtl !important; unicode-bidi: embed; text-align: right !important; }
+  .statement-print, .supplier-summary-report { page: statement; width: 100% !important; box-shadow: none !important; border: 0 !important; direction: rtl !important; unicode-bidi: plaintext; text-align: right !important; }
   .statement-ledger { width: 100% !important; table-layout: fixed; border-collapse: collapse !important; direction: rtl !important; unicode-bidi: embed; text-align: right !important; }
   .statement-ledger th,
   .statement-ledger td { border: 1px solid #94a3b8 !important; direction: rtl !important; unicode-bidi: plaintext; }
