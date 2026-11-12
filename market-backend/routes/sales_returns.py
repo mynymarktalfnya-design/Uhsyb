@@ -22,6 +22,7 @@ from utils.deps import require_cashier, require_manager
 from utils.audit import log_action
 from utils.accounting import customer_account_totals
 from utils.time import day_range_utc
+from utils.return_policy import RETURN_WINDOW_HOURS, is_return_window_open
 
 router = APIRouter(prefix="/api", tags=["sales-returns"])
 
@@ -170,6 +171,8 @@ def _prepare_return(db, payload: SaleReturnCreate):
         raise HTTPException(404, "الفاتورة غير موجودة")
     if sale.get("status") != "completed":
         raise HTTPException(400, "لا يمكن إرجاع فاتورة ملغاة أو غير مكتملة")
+    if not is_return_window_open(sale.get("created_at")):
+        raise HTTPException(400, f"انتهت مهلة المرتجع؛ يسمح بالإرجاع خلال {RETURN_WINDOW_HOURS} ساعة من وقت البيع")
 
     seen = set()
     item_docs = []
@@ -477,6 +480,8 @@ def search_sales_for_return(
 ):
     """Find completed sales by invoice_no or customer name/phone for the return UI."""
     filt: dict = {"deleted_at": None, "status": "completed"}
+    from datetime import timedelta
+    filt["created_at"] = {"$gte": datetime.now(timezone.utc) - timedelta(hours=RETURN_WINDOW_HOURS)}
 
     customer_ids: Optional[List[str]] = None
     if q:

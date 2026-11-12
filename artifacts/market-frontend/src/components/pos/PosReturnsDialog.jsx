@@ -275,12 +275,13 @@ const PosReturnsDialog = ({ open, onClose, onCompleted }) => {
                 <Input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="ابحث برقم الفاتورة أو اسم العميل أو الهاتف..."
+                  placeholder="البحث اختياري: رقم الفاتورة أو اسم العميل أو الهاتف..."
                   className="pr-10 h-11 bg-white"
                   autoFocus
                   data-testid="returns-search-sale"
                 />
               </div>
+              <p className="text-xs text-slate-500">اختر إحدى الفواتير الأخيرة مباشرة، ولا تحتاج إلى كتابة رقم الفاتورة.</p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {sales.length === 0 && (
                   <p className="col-span-2 text-center text-slate-400 py-8">لا توجد فواتير مطابقة</p>

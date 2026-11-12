@@ -14,6 +14,7 @@ from utils.deps import get_current_user, require_cashier, require_manager, requi
 from utils.audit import log_action
 from utils.time import business_now, business_today, day_range_utc
 from utils.accounting import customer_account_totals
+from utils.return_policy import RETURN_WINDOW_HOURS, is_return_window_open
 
 router = APIRouter(prefix="/api", tags=["sales"])
 
@@ -448,6 +449,8 @@ def returnable_items(sale_id: str, db=Depends(get_db), _u=Depends(require_cashie
         raise HTTPException(status_code=404, detail="الفاتورة غير موجودة")
     if sale.get("status") != SaleStatus.completed.value:
         raise HTTPException(status_code=400, detail="لا يمكن إرجاع فاتورة ملغاة أو غير مكتملة")
+    if not is_return_window_open(sale.get("created_at")):
+        raise HTTPException(status_code=400, detail=f"انتهت مهلة المرتجع؛ يسمح بالإرجاع خلال {RETURN_WINDOW_HOURS} ساعة من وقت البيع")
 
     items = list(db[C.sale_items].find({"sale_id": sale_id}))
 

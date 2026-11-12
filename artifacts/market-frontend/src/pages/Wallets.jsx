@@ -79,8 +79,8 @@ export default function Wallets() {
 
   const pieData = (stats?.items || []).map((it) => ({
     name: methodMeta(it.method).label,
-    value: it.total,
-    pct: it.pct,
+    value: it.net_total,
+    pct: it.net_total > 0 ? Math.round((it.net_total / (stats?.grand_net || 1)) * 1000) / 10 : 0,
   }));
 
   return (
@@ -124,9 +124,9 @@ export default function Wallets() {
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-2">
               <TrendingUp className="w-4 h-4 text-slate-600" />
-              <span className="text-xs text-slate-500 font-semibold">الإجمالي الكلي</span>
+              <span className="text-xs text-slate-500 font-semibold">صافي الإجمالي الحقيقي</span>
             </div>
-            <p className="text-2xl font-extrabold text-slate-900">{fmt(stats?.grand_total)} ر.ي</p>
+            <p className="text-2xl font-extrabold text-slate-900">{fmt(stats?.grand_net)} ر.ي</p>
             <p className="text-xs text-slate-400 mt-1">{sales.length} فاتورة</p>
           </CardContent>
         </Card>
@@ -228,7 +228,7 @@ export default function Wallets() {
                 <BarChart
                   data={stats.items.map((it) => ({
                     name: methodMeta(it.method).label,
-                    total: it.total,
+                    total: it.net_total,
                     count: it.count,
                   }))}
                   margin={{ top: 5, right: 10, left: 0, bottom: 20 }}
@@ -237,7 +237,7 @@ export default function Wallets() {
                   <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-15} textAnchor="end" />
                   <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `${(v / 1000).toFixed(0)}K`} />
                   <Tooltip formatter={(v) => `${fmt(v)} ر.ي`} />
-                  <Bar dataKey="total" name="الإجمالي" radius={[6, 6, 0, 0]}>
+                  <Bar dataKey="total" name="الصافي الحقيقي" radius={[6, 6, 0, 0]}>
                     {stats.items.map((it, i) => (
                       <Cell key={i} fill={methodMeta(it.method).color} />
                     ))}

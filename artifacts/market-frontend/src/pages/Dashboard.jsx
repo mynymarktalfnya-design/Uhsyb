@@ -241,7 +241,7 @@ const Dashboard = () => {
                 <CalendarX className="w-6 h-6 text-rose-600" />
                 <h3 className="text-base font-bold text-rose-900">تنبيهات تواريخ الصلاحية</h3>
               </div>
-              <Link to="/dashboard/products" className="text-xs text-rose-700 underline">عرض الكل ←</Link>
+              <Link to={isSupervisor ? '/dashboard/stock-alerts' : '/dashboard/products'} className="text-xs text-rose-700 underline">عرض التنبيهات ←</Link>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
               {expiry.expired_count > 0 && (
@@ -285,7 +285,7 @@ const Dashboard = () => {
       {/* ─── تنبيه المخزون المنخفض ─── */}
       {summary?.low_stock_count > 0 && (
         <div className="mb-6">
-          <Link to="/dashboard/products?lowStock=1">
+          <Link to={isSupervisor ? '/dashboard/stock-alerts' : '/dashboard/products?lowStock=1'}>
             <div className="bg-gradient-to-br from-amber-50 to-orange-50 border-2 border-amber-300 rounded-xl p-4 shadow-md flex items-center gap-4 hover:shadow-lg transition-all">
               <div className="w-12 h-12 rounded-xl bg-amber-500 flex items-center justify-center flex-shrink-0">
                 <AlertTriangle className="w-6 h-6 text-white" />
@@ -296,7 +296,7 @@ const Dashboard = () => {
                   يوجد <strong>{formatNum(summary?.low_stock_count)}</strong> منتج يحتاج إلى تجديد المخزون
                 </p>
               </div>
-              <span className="text-amber-600 text-sm underline">عرض ←</span>
+              <span className="text-amber-600 text-sm underline">عرض التنبيهات ←</span>
             </div>
           </Link>
         </div>
