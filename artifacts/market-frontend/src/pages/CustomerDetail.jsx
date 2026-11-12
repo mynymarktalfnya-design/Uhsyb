@@ -32,6 +32,14 @@ const PRESETS = [
   { v: 'custom', l: 'مخصص' },
 ];
 
+const businessDateKey = (date) => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Aden', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+};
+
 const PAYMENT_METHOD_LABELS = {
   cash: 'نقداً', jaib: 'جيب', fluusak: 'فلوسك', hasib: 'حاسب',
   banki: 'بنكي', bank_transfer: 'تحويل بنكي', credit: 'آجل', card: 'بطاقة',
@@ -45,12 +53,13 @@ const typeMeta = {
 
 function buildRange(preset, customFrom, customTo) {
   const today = new Date();
-  const start = new Date(today); const end = new Date(today);
+  const start = new Date(today);
   if (preset === 'all')   return { from: null, to: null };
-  if (preset === 'today') return { from: today.toISOString().slice(0,10), to: today.toISOString().slice(0,10) };
-  if (preset === 'week')  { start.setDate(today.getDate() - 7); return { from: start.toISOString().slice(0,10), to: today.toISOString().slice(0,10) }; }
-  if (preset === 'month') { start.setMonth(today.getMonth() - 1); return { from: start.toISOString().slice(0,10), to: today.toISOString().slice(0,10) }; }
-  if (preset === 'year')  { start.setFullYear(today.getFullYear() - 1); return { from: start.toISOString().slice(0,10), to: today.toISOString().slice(0,10) }; }
+  const to = businessDateKey(today);
+  if (preset === 'today') return { from: to, to };
+  if (preset === 'week')  { start.setDate(today.getDate() - 7); return { from: businessDateKey(start), to }; }
+  if (preset === 'month') { start.setMonth(today.getMonth() - 1); return { from: businessDateKey(start), to }; }
+  if (preset === 'year')  { start.setFullYear(today.getFullYear() - 1); return { from: businessDateKey(start), to }; }
   return { from: customFrom, to: customTo };
 }
 

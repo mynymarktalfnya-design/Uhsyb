@@ -102,7 +102,9 @@ export async function removeFromQueue(id) {
   } catch { /* ignore */ }
 }
 
-/** Replay queued mutations sequentially. Returns counts. */
+/** Replay queued mutations sequentially. Returns counts. A single in-flight
+ * promise prevents the browser online event and the manual button from
+ * replaying the same sale at the same time. */
 async function notifySyncComplete(success, failed) {
   if (!success || typeof window === 'undefined') return false;
   try {
@@ -117,7 +119,9 @@ async function notifySyncComplete(success, failed) {
   } catch { return false; }
 }
 
-export async function flushQueue({ notify = true } = {}) {
+let flushInFlight = null;
+
+async function flushQueueInternal({ notify = true } = {}) {
   const items = await listQueue();
   let success = 0, failed = 0;
   for (const item of items) {
@@ -141,6 +145,12 @@ export async function flushQueue({ notify = true } = {}) {
   }
   if (notify && success > 0) await notifySyncComplete(success, failed);
   return { success, failed };
+}
+
+export async function flushQueue(options = {}) {
+  if (flushInFlight) return flushInFlight;
+  flushInFlight = flushQueueInternal(options).finally(() => { flushInFlight = null; });
+  return flushInFlight;
 }
 
 /** Listen to online/offline events */
@@ -170,6 +180,12 @@ if (typeof window !== 'undefined') {
     }
   });
   window.addEventListener('offline', () => _emit());
+
+  // A page reload or a browser restart must not leave queued sales waiting
+  // for a future online event that already happened.
+  window.addEventListener('load', () => {
+    if (navigator.onLine) flushQueue().catch(() => {});
+  }, { once: true });
 }
 
 /** Register service worker (call once on app boot) */

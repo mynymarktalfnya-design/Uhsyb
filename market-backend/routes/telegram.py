@@ -466,11 +466,17 @@ def offline_sync_notice(payload: OfflineSyncNotice, _u=Depends(get_current_user)
     if not target or not _token():
         return {"ok": False, "sent": False, "reason": "telegram_not_configured"}
     device = f"\nالجهاز: {payload.device}" if payload.device else ""
-    failed = f"\nتعذر إرسال: {payload.failed} عملية" if payload.failed else ""
-    text = (
-        "✅ عاد الاتصال بالإنترنت وتمت مزامنة العمليات المحلية.\n\n"
-        f"تمت المزامنة بنجاح: {payload.success} عملية{failed}{device}"
-    )
+    if payload.failed:
+        text = (
+            "⚠️ عاد الاتصال بالإنترنت، لكن المزامنة لم تكتمل بالكامل.\n\n"
+            f"تمت المزامنة بنجاح: {payload.success} عملية\n"
+            f"تعذر إرسال: {payload.failed} عملية{device}"
+        )
+    else:
+        text = (
+            "✅ عاد الاتصال بالإنترنت وتمت مزامنة العمليات بالكامل بدون أخطاء.\n\n"
+            f"تمت المزامنة بنجاح: {payload.success} عملية{device}"
+        )
     try:
         send_message(text, target, with_menu=False)
         return {"ok": True, "sent": True, "success": payload.success, "failed": payload.failed}
