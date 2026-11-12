@@ -4,7 +4,7 @@ from io import BytesIO
 from pathlib import Path
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_RIGHT
+from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
@@ -113,36 +113,49 @@ def _rtl(text):
 def render_inventory_pdf(snapshot):
     out = BytesIO()
     page = landscape(A4)
-    doc = SimpleDocTemplate(out, pagesize=page, rightMargin=6 * mm, leftMargin=6 * mm, topMargin=6 * mm, bottomMargin=9 * mm, title="جرد المخزون - ميني ماركت الفنية")
+    doc = SimpleDocTemplate(out, pagesize=page, rightMargin=8 * mm, leftMargin=8 * mm, topMargin=7 * mm, bottomMargin=10 * mm, title="جرد المخزون - ميني ماركت الفنية")
     styles = getSampleStyleSheet()
-    normal = ParagraphStyle("InventoryNormal", parent=styles["Normal"], fontName=FONT, fontSize=7.1, leading=8.2, alignment=TA_RIGHT, spaceAfter=0, spaceBefore=0)
-    bold = ParagraphStyle("InventoryBold", parent=normal, fontName=FONT_BOLD, fontSize=7.6, leading=8.8, spaceAfter=0, spaceBefore=0)
-    title = ParagraphStyle("InventoryTitle", parent=bold, fontSize=13, leading=15, alignment=TA_RIGHT)
-    subtitle = ParagraphStyle("InventorySubtitle", parent=normal, fontSize=7.5, leading=9, alignment=TA_RIGHT, textColor=colors.HexColor("#475569"))
-    story = [_p("ميني ماركت الفنية", title), _p("كشف جرد المخزون — الكميات والقيمة بالتكلفة فقط", subtitle), Spacer(1, 1.5 * mm)]
+    normal = ParagraphStyle("InventoryNormal", parent=styles["Normal"], fontName=FONT, fontSize=7.3, leading=8.6, alignment=TA_RIGHT, spaceAfter=0, spaceBefore=0)
+    bold = ParagraphStyle("InventoryBold", parent=normal, fontName=FONT_BOLD, fontSize=7.8, leading=9.2, spaceAfter=0, spaceBefore=0)
+    title = ParagraphStyle("InventoryTitle", parent=bold, fontSize=15, leading=17, alignment=TA_RIGHT, textColor=colors.white)
+    subtitle = ParagraphStyle("InventorySubtitle", parent=normal, fontSize=8, leading=10, alignment=TA_RIGHT, textColor=colors.HexColor("#475569"))
+    label = ParagraphStyle("InventoryLabel", parent=normal, fontSize=7.5, leading=9, alignment=TA_CENTER, textColor=colors.HexColor("#475569"))
+    value = ParagraphStyle("InventoryValue", parent=bold, fontSize=12, leading=14, alignment=TA_CENTER, textColor=colors.HexColor("#0f2948"))
+    story = []
+
+    brand = Table([[_p("M", ParagraphStyle("InventoryLogo", parent=bold, fontSize=18, alignment=TA_CENTER, textColor=colors.HexColor("#0f172a"))), _p("ميني ماركت الفنية\nنظام إدارة الميني ماركت", ParagraphStyle("InventoryBrand", parent=bold, fontSize=10, leading=12, textColor=colors.white))]], colWidths=[17 * mm, 72 * mm], rowHeights=[17 * mm])
+    brand.setStyle(TableStyle([("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#f59e0b")), ("BACKGROUND", (1, 0), (1, 0), colors.HexColor("#0f172a")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 7), ("RIGHTPADDING", (0, 0), (-1, -1), 7)]))
+    title_box = Table([[brand, _p("كشف جرد المخزون", title)]], colWidths=[92 * mm, 177 * mm], rowHeights=[17 * mm])
+    title_box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#0f172a")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 9), ("RIGHTPADDING", (0, 0), (-1, -1), 9)]))
+    story.extend([title_box, Table([[""]], colWidths=[269 * mm], rowHeights=[2 * mm], style=TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f59e0b"))])), Spacer(1, 3 * mm)])
+
     dt = snapshot["created_at"].astimezone(timezone.utc)
     meta = [[_p("رقم الجرد", bold), _p(snapshot["audit_no"], normal), _p("التاريخ والوقت", bold), _p(dt.strftime("%Y-%m-%d %H:%M UTC"), normal)],
             [_p("المستودع / الفرع", bold), _p(snapshot["branch"], normal), _p("مسؤول الجرد", bold), _p(snapshot["actor_name"], normal)]]
-    meta_table = Table(meta, colWidths=[24*mm, 70*mm, 24*mm, 70*mm], repeatRows=2, rowHeights=[6.5*mm, 6.5*mm])
-    meta_table.setStyle(TableStyle([("GRID", (0,0), (-1,-1), .25, colors.grey), ("BACKGROUND", (0,0), (-1,-1), colors.whitesmoke), ("VALIGN", (0,0), (-1,-1), "MIDDLE"), ("LEFTPADDING", (0,0), (-1,-1), 2), ("RIGHTPADDING", (0,0), (-1,-1), 2), ("TOPPADDING", (0,0), (-1,-1), 1), ("BOTTOMPADDING", (0,0), (-1,-1), 1)]))
-    story += [meta_table, Spacer(1, 2 * mm)]
-    headers = ["م", "كود المنتج / الباركود", "اسم المنتج", "الوحدة", "قطعة/كرتون", "عدد القطع", "عدد الكراتين", "تكلفة القطعة", "قيمة المخزون"]
+    meta_table = Table(meta, colWidths=[27*mm, 76*mm, 27*mm, 76*mm], rowHeights=[7*mm, 7*mm])
+    meta_table.setStyle(TableStyle([("GRID", (0,0), (-1,-1), .35, colors.HexColor("#cbd5e1")), ("BACKGROUND", (0,0), (-1,-1), colors.HexColor("#f8fafc")), ("VALIGN", (0,0), (-1,-1), "MIDDLE"), ("LEFTPADDING", (0,0), (-1,-1), 4), ("RIGHTPADDING", (0,0), (-1,-1), 4)]))
+    story += [meta_table, Spacer(1, 3 * mm)]
+
+    total_cost = float(snapshot.get("total_cost_value", sum(float(r.get("system_cost_value", float(r.get("system_quantity", 0) or 0) * float(r.get("unit_cost", 0) or 0))) for r in snapshot["rows"])))
+    total_pieces = float(snapshot.get("total_system", 0) or 0)
+    total_cartons = sum(float(r.get("system_quantity", 0) or 0) / max(int(r.get("pieces_per_carton", 1) or 1), 1) for r in snapshot["rows"])
+    kpis = [[_p("عدد الأصناف", label), _p("إجمالي القطع", label), _p("الكراتين المكافئة", label), _p("قيمة المخزون بالتكلفة", label)], [_p(f"{snapshot['total_items']:,}", value), _p(f"{total_pieces:,.2f}", value), _p(f"{total_cartons:,.2f}", value), _p(f"{total_cost:,.2f} ر.ي", value)]]
+    kpi_table = Table(kpis, colWidths=[67.25 * mm] * 4, rowHeights=[6 * mm, 10 * mm])
+    kpi_table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.white), ("GRID", (0, 0), (-1, -1), .35, colors.HexColor("#cbd5e1")), ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#fef3c7")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3)]))
+    story += [kpi_table, Spacer(1, 3 * mm)]
+
+    headers = ["م", "كود المنتج / الباركود", "اسم المنتج", "الوحدة", "قطعة/كرتون", "عدد القطع", "عدد الكراتين المكافئة", "تكلفة الوحدة", "قيمة التكلفة"]
     data = [[_p(h, bold) for h in headers]]
     for row in snapshot["rows"]:
         ppc = max(int(row.get("pieces_per_carton", 1) or 1), 1)
         pieces = float(row.get("system_quantity", 0) or 0)
         cartons = pieces / ppc
         value = float(row.get("system_cost_value", pieces * float(row.get("unit_cost", 0) or 0)) or 0)
-        data.append([_p(row["line_no"], normal), _p(row["barcode"], normal), _p(row["name"], normal), _p(row["unit"], normal), _p(ppc, normal), _p(f'{pieces:,.2f}', normal), _p(f'{cartons:,.2f}', normal), _p(f'{float(row.get("unit_cost", 0) or 0):,.2f}', normal), _p(f'{value:,.2f}', normal)])
+        data.append([_p(row["line_no"], normal), _p(row["barcode"], normal), _p(row["name"], bold), _p(row["unit"], normal), _p(ppc, normal), _p(f'{pieces:,.2f}', normal), _p(f'{cartons:,.2f}', normal), _p(f'{float(row.get("unit_cost", 0) or 0):,.2f}', normal), _p(f'{value:,.2f}', normal)])
     # A4 landscape printable width is about 285 mm after margins.
     table = Table(data, colWidths=[9*mm, 31*mm, 72*mm, 18*mm, 22*mm, 27*mm, 29*mm, 32*mm, 38*mm], repeatRows=1, splitByRow=1, rowSplitRange=(1, -1))
     table.setStyle(TableStyle([("BACKGROUND", (0,0), (-1,0), colors.HexColor("#0f2948")), ("TEXTCOLOR", (0,0), (-1,0), colors.white), ("GRID", (0,0), (-1,-1), .2, colors.grey), ("VALIGN", (0,0), (-1,-1), "MIDDLE"), ("ALIGN", (0,0), (-1,-1), "RIGHT"), ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.white, colors.HexColor("#f8fafc")]), ("FONTNAME", (0,0), (-1,-1), FONT), ("LEFTPADDING", (0,0), (-1,-1), 1.5), ("RIGHTPADDING", (0,0), (-1,-1), 1.5), ("TOPPADDING", (0,0), (-1,-1), 1), ("BOTTOMPADDING", (0,0), (-1,-1), 1)]))
-    story += [table, Spacer(1, 2 * mm)]
-    total_cost = float(snapshot.get("total_cost_value", sum(float(r.get("system_cost_value", float(r.get("system_quantity", 0) or 0) * float(r.get("unit_cost", 0) or 0))) for r in snapshot["rows"])))
-    totals = [[_p("عدد الأصناف", bold), _p(snapshot["total_items"], normal), _p("إجمالي القطع", bold), _p(f'{snapshot["total_system"]:,.2f}', normal), _p("قيمة المخزون بالتكلفة", bold), _p(f'{total_cost:,.2f}', normal)]]
-    totals_table = Table(totals, colWidths=[25*mm, 20*mm, 28*mm, 25*mm, 42*mm, 42*mm], rowHeights=[8*mm])
-    totals_table.setStyle(TableStyle([("GRID", (0,0), (-1,-1), .25, colors.grey), ("BACKGROUND", (0,0), (-1,-1), colors.HexColor("#fef3c7")), ("VALIGN", (0,0), (-1,-1), "MIDDLE"), ("LEFTPADDING", (0,0), (-1,-1), 2), ("RIGHTPADDING", (0,0), (-1,-1), 2)]))
-    story += [totals_table, Spacer(1, 2 * mm), _p("ملاحظات الجرد: " + (snapshot.get("notes") or "—"), normal)]
+    story += [table, Spacer(1, 2 * mm), _p("ملاحظات الجرد: " + (snapshot.get("notes") or "—"), normal)]
     signatures = [[_p("مسؤول الجرد", bold), _p("المراجع", bold), _p("مدير النظام", bold)], [_p("الاسم: __________  التوقيع: __________  التاريخ: ______", normal), _p("الاسم: __________  التوقيع: __________  التاريخ: ______", normal), _p("الاسم: __________  التوقيع: __________  التاريخ: ______", normal)]]
     story.append(Table(signatures, colWidths=[82*mm, 82*mm, 82*mm], rowHeights=[5*mm, 8*mm], style=[("GRID", (0,0), (-1,-1), .25, colors.grey), ("VALIGN", (0,0), (-1,-1), "MIDDLE"), ("LEFTPADDING", (0,0), (-1,-1), 2), ("RIGHTPADDING", (0,0), (-1,-1), 2)]))
     doc.build(story, canvasmaker=_NumberedCanvas)

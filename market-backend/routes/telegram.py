@@ -287,7 +287,7 @@ def _supplier_report_pdf(supplier_id: str, report_kind: str) -> tuple[bytes, str
     supplier = db[C.suppliers].find_one({"_id": supplier_id, "deleted_at": None})
     if not supplier:
         raise ValueError("التاجر غير موجود")
-    content = _supplier_statement_pdf(supplier, report_kind)
+    content = _render_original_supplier_pdf(supplier, report_kind)
     name = str(supplier.get("name") or "supplier").replace(" ", "_")
     label = "كشف حساب تاجر تفصيلي" if report_kind == "detail" else "ملخص كشف حساب تاجر"
     return content, f"statement_{name}_{report_kind}.pdf", label
@@ -730,3 +730,112 @@ def offline_sync_notice(payload: OfflineSyncNotice, _u=Depends(get_current_user)
         )
         logger.warning("Offline sync Telegram notice failed", exc_info=True)
         return {"ok": False, "sent": False, "reason": str(exc)[:160]}
+
+
+# Original system statement renderer.  Telegram uses the same visual structure
+# as the two browser exports attached by the user, rather than a separate bot
+# report layout.
+def _render_original_supplier_pdf(supplier: dict, report_kind: str) -> bytes:
+    import html as html_lib
+    import subprocess
+    import tempfile
+
+    def esc(value):
+        return html_lib.escape(str(value if value not in (None, "") else "—"))
+
+    def money(value):
+        return f"{float(value or 0):,.0f}"
+
+    def date_text(value):
+        if isinstance(value, datetime):
+            return value.astimezone(YEMEN_TZ).strftime("%Y-%m-%d")
+        return str(value or "—")[:10]
+
+    supplier_id = str(supplier.get("_id"))
+    name = str(supplier.get("name") or "تاجر بدون اسم")
+    phone = str(supplier.get("phone") or "—")
+    address = str(supplier.get("address") or "شارع مجاهد")
+    base_css = """
+      @page { size: A4 landscape; margin: 9mm 10mm 8mm; }
+      * { box-sizing: border-box; }
+      body { margin:0; color:#0f172a; font-family:'DejaVu Sans',Arial,sans-serif; direction:rtl; font-size:10px; }
+      .muted { color:#64748b; } .dark { color:#0f2948; }
+      .brand { display:flex; align-items:center; gap:12px; direction:rtl; }
+      .logo { width:44px; height:44px; border-radius:11px; background:#f59e0b; color:#fff; display:grid; place-items:center; font-weight:900; font-size:22px; }
+      .brand-name { font-size:17px; font-weight:900; line-height:1.1; } .tagline { margin-top:4px; color:#64748b; font-size:8px; }
+      .rule { height:5px; margin:10px -10mm 10px; background:linear-gradient(90deg,#0f2948 0 38%,#f59e0b 38% 61%,#0f2948 61% 100%); }
+      .meta { display:grid; background:#f8fafc; border:1px solid #cbd5e1; border-radius:9px; padding:9px 14px; gap:15px; align-items:center; }
+      .meta-item { display:grid; gap:3px; } .meta-label { color:#64748b; font-size:8px; } .meta-value { font-weight:800; font-size:10px; }
+      table { width:100%; border-collapse:collapse; table-layout:fixed; } th { background:#0f2948; color:#fff; font-weight:800; } th,td { border:1px solid #cbd5e1; text-align:center; padding:6px 5px; vertical-align:middle; }
+      tbody tr:nth-child(even) { background:#f8fafc; } .badge { display:inline-block; padding:3px 6px; border-radius:999px; border:1px solid #fecdd3; background:#fff1f2; color:#9f1239; font-weight:800; font-size:8px; }
+      .note { color:#64748b; font-size:8px; padding:6px 0 8px; } .cards { display:grid; gap:0; border:1px solid #cbd5e1; border-radius:9px; overflow:hidden; }
+      .card { display:flex; align-items:center; justify-content:center; gap:8px; min-height:50px; border-left:1px solid #cbd5e1; } .card:last-child { border-left:0; }
+      .card-label { color:#334155; font-weight:800; font-size:9px; } .card-value { color:#0f2948; font-size:15px; font-weight:900; } .card-paid .card-value { color:#0f8b7d; } .card-balance .card-value { color:#d97706; }
+      .final { margin-top:10px; border:1px solid #cbd5e1; border-radius:8px; overflow:hidden; } .final-title { background:#0f2948; color:#fff; padding:7px 12px; font-size:11px; font-weight:900; } .final-grid { display:grid; grid-template-columns:repeat(5,1fr); text-align:center; } .final-grid div { padding:8px 5px; border-left:1px solid #e2e8f0; } .final-grid div:last-child { border-left:0; } .final-grid span { display:block; color:#64748b; font-size:8px; margin-bottom:4px; } .final-grid strong { font-size:11px; }
+      .footer { display:flex; justify-content:space-between; align-items:center; margin-top:8px; padding-top:6px; border-top:1px solid #e2e8f0; color:#64748b; font-size:8px; }
+      .detail-head { display:flex; justify-content:space-between; align-items:flex-start; direction:ltr; } .detail-title { direction:rtl; text-align:left; font-size:19px; font-weight:900; } .detail-phone { color:#64748b; font-size:8px; margin-top:4px; }
+      .detail-info { display:grid; grid-template-columns:1fr 1fr; gap:5px 30px; padding:0 0 10px; font-size:9px; } .detail-info div { display:flex; justify-content:flex-start; gap:5px; } .detail-info b { color:#64748b; }
+      .opening td { background:#f8fafc; font-weight:800; text-align:right; } .closing td { background:#f8fafc; font-weight:900; } .closing td:last-child { color:#be123c; font-size:12px; }
+      .items { background:#f8fafc; padding:5px 10px; } .items-title { color:#64748b; font-weight:800; font-size:8px; text-align:right; margin-bottom:3px; } .items table th { background:#f1f5f9; color:#334155; font-size:8px; } .items table td { font-size:8px; padding:4px; }
+    """
+
+    if report_kind == "summary":
+        statement = supplier_summary_statement(supplier_id, None, None, db, None)
+        summary = statement.get("summary", {})
+        movements = statement.get("movements", [])
+        report_no = statement.get("report_no") or f"TR-{datetime.now(YEMEN_TZ):%Y%m%d}-{supplier_id[:6].upper()}"
+        issued = statement.get("issued_at") or datetime.now(YEMEN_TZ).strftime("%Y-%m-%d")
+        rows = []
+        for movement in movements:
+            payment = movement.get("movement_type") == "دفعة للتاجر"
+            rows.append(f"<tr><td>{esc(date_text(movement.get('date')))}</td><td><span class='badge' style='{'color:#047857;background:#ecfdf5;border-color:#a7f3d0' if payment else ''}'>{esc(movement.get('movement_type'))}</span></td><td>{esc(movement.get('invoice_no'))}</td><td>{esc(movement.get('payment_no'))}</td><td style='font-weight:800;color:{'#047857' if payment else '#0f2948'}'>{money(movement.get('amount'))}</td><td style='font-weight:800'>{money(movement.get('balance_after'))}</td></tr>")
+        body_rows = ''.join(rows) or "<tr><td colspan='6' style='padding:20px;color:#94a3b8'>لا توجد حركات في الفترة المحددة</td></tr>"
+        html = f"""<!doctype html><html lang='ar' dir='rtl'><head><meta charset='utf-8'><style>{base_css}
+          .summary-head {{ display:flex; justify-content:space-between; align-items:flex-start; direction:ltr; padding:0 12px; }} .summary-head .brand {{ direction:ltr; flex-shrink:0; }} .summary-head .brand > div:last-child {{ direction:rtl; text-align:left; }} .summary-title {{ direction:rtl; text-align:right; font-size:19px; font-weight:900; }} .identity {{ display:grid; gap:3px; color:#334155; font-size:9px; margin-top:7px; }} .identity b {{ color:#475569; margin-left:5px; }}
+          .summary-meta {{ grid-template-columns:1fr 1fr 1.5fr; margin:0 0 10px; }} .summary-table-wrap {{ border-radius:9px; overflow:hidden; }} .summary-table th {{ padding:8px 5px; font-size:9px; }} .summary-table td {{ padding:6px 5px; font-size:9px; }} .summary-cards {{ grid-template-columns:repeat(3,1fr); margin-top:9px; }}
+        </style></head><body>
+          <div class='summary-head'><div class='brand'><div class='logo'>M</div><div><div class='brand-name'>ميني ماركت الفنية</div><div class='tagline'>نظام إدارة الميني ماركت</div></div></div><div class='summary-title'>ملخص كشف حساب تاجر<div class='identity'><div><b>اسم التاجر:</b>{esc(name)}</div><div><b>العنوان:</b>{esc(address)}</div><div><b>رقم الجوال:</b>{esc(phone)}</div></div></div></div>
+          <div class='rule'></div><div class='meta summary-meta'><div class='meta-item'><span class='meta-label'>رقم الكشف</span><span class='meta-value'>{esc(report_no)}</span></div><div class='meta-item'><span class='meta-label'>تاريخ الإصدار</span><span class='meta-value'>{esc(date_text(issued))}</span></div><div class='meta-item'><span class='meta-label'>الفترة</span><span class='meta-value'>من البداية إلى حتى الآن</span></div></div>
+          <div class='summary-table-wrap'><table class='summary-table'><thead><tr><th>تاريخ الحركة</th><th>نوع الحركة</th><th>رقم الفاتورة</th><th>رقم الدفعة</th><th>المبلغ</th><th>الرصيد</th></tr></thead><tbody>{body_rows}</tbody></table></div>
+          <div class='note'>المبالغ المدفوعة للتاجر مستقلة عن قيمة الفاتورة الأصلية ولا تُخصم منها داخل الجدول.</div>
+          <div class='cards summary-cards'><div class='card'><div><div class='card-label'>إجمالي فواتير الشراء</div><div class='card-value'>{money(summary.get('total_invoices'))} <small>ريال</small></div></div><div class='logo' style='width:27px;height:27px;font-size:13px'>▣</div></div><div class='card card-paid'><div><div class='card-label'>إجمالي الدفعات للتاجر</div><div class='card-value'>{money(summary.get('total_payments'))} <small>ريال</small></div></div><div class='logo' style='width:27px;height:27px;font-size:13px;background:#0f8b7d'>▣</div></div><div class='card card-balance'><div><div class='card-label'>المستحق للتاجر</div><div class='card-value'>{money(summary.get('balance'))} <small>ريال</small></div></div><div class='logo' style='width:27px;height:27px;font-size:13px'>▤</div></div></div>
+          <div class='final'><div class='final-title'>الملخص النهائي</div><div class='final-grid'><div><span>إجمالي عدد الفواتير</span><strong>{int(summary.get('invoice_count') or 0)}</strong></div><div><span>إجمالي قيمة فواتير الشراء</span><strong>{money(summary.get('total_invoices'))} ريال</strong></div><div><span>إجمالي عدد الدفعات</span><strong>{int(summary.get('payment_count') or 0)}</strong></div><div><span>إجمالي الدفعات للتاجر</span><strong>{money(summary.get('total_payments'))} ريال</strong></div><div><span>المستحق للتاجر</span><strong>{money(summary.get('balance'))} ريال</strong></div></div></div>
+          <div class='footer'><span>☎ 779008092</span><span>⌖ صنعاء - شارع حدة - جوار معهد الفنية</span><span>هذا التقرير مختصر ولا يستبدل كشف الحساب التفصيلي</span></div>
+        </body></html>"""
+    else:
+        statement = supplier_statement(supplier_id, None, None, db, None)
+        summary = statement.get("summary", {})
+        closing = statement.get("closing_balance", 0)
+        rows = ["<tr class='opening'><td colspan='7'>رصيد افتتاحي</td><td>{} ر.ي</td></tr>".format(money(statement.get('opening_balance')))]
+        for entry in statement.get("entries", []):
+            extras = []
+            if entry.get("payment_method"): extras.append(entry["payment_method"])
+            if entry.get("supplier_invoice_no"): extras.append(f"رقم فاتورة التاجر: {entry['supplier_invoice_no']}")
+            if entry.get("remaining", 0) > 0: extras.append(f"متبقي الفاتورة: {money(entry['remaining'])} ر.ي")
+            if entry.get("reason"): extras.append(f"السبب: {entry['reason']}")
+            desc = esc(entry.get("description") or entry.get("type")) + (" — " + " — ".join(esc(x) for x in extras) if extras else "")
+            rows.append(f"<tr><td>{esc(date_text(entry.get('date')))}</td><td>{esc(entry.get('op_no'))}</td><td>{esc(name)}</td><td style='text-align:right'><b>{desc}</b></td><td>{esc(entry.get('created_by_name') or 'System Administrator')}</td><td style='color:#059669;font-weight:800'>{money(entry.get('debit')) if entry.get('debit') else '—'}</td><td style='color:#be123c;font-weight:800'>{money(entry.get('credit')) if entry.get('credit') else '—'}</td><td style='font-weight:900'>{money(entry.get('balance'))} ر.ي</td></tr>")
+            if entry.get("items"):
+                items=''.join(f"<tr><td>{i+1}</td><td>{esc(it.get('product_name'))}</td><td>{esc(it.get('quantity'))}</td><td>{money(it.get('unit_cost') or it.get('carton_cost'))} ر.ي</td><td>{money(it.get('total'))} ر.ي</td></tr>" for i,it in enumerate(entry['items']))
+                rows.append(f"<tr><td colspan='8' class='items'><div class='items-title'>تفاصيل الأصناف</div><table><thead><tr><th>#</th><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>{items}</tbody></table></td></tr>")
+        rows.append(f"<tr class='closing'><td colspan='7'>الرصيد الختامي</td><td>{money(closing)} ر.ي (مستحق للتاجر)</td></tr>")
+        html = f"""<!doctype html><html lang='ar' dir='rtl'><head><meta charset='utf-8'><style>{base_css}
+          .detail-table th {{ font-size:9px; padding:8px 4px; }} .detail-table td {{ font-size:8px; padding:5px 4px; }}
+        </style></head><body><div class='detail-head'><div class='detail-title'>كشف حساب تاجر تفصيلي<div class='detail-phone'>هاتف: 779008092</div></div><div class='brand'><div class='logo'>M</div><div><div class='brand-name'>ميني ماركت الفنية</div><div class='tagline'>نظام إدارة الميني ماركت</div></div></div></div>
+          <div class='detail-info'><div><b>التاجر:</b>{esc(name)}</div><div><b>الهاتف:</b>{esc(phone)}</div><div><b>الفترة:</b>جميع المعاملات</div><div><b>إجمالي الفواتير:</b>{money(summary.get('total_invoices'))} ر.ي</div><div><b>إجمالي المرتجعات:</b>{money(summary.get('total_returns'))} ر.ي</div><div><b>إجمالي المدفوع:</b>{money(summary.get('total_paid'))} ر.ي</div></div>
+          <table class='detail-table'><thead><tr><th>التاريخ</th><th>رقم العملية</th><th>التاجر</th><th>البيان</th><th>المسجل بواسطة</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead><tbody>{''.join(rows)}</tbody></table></body></html>"""
+
+    with tempfile.TemporaryDirectory(prefix="uhsyb-original-pdf-") as temp:
+        source = Path(temp) / "statement.html"
+        target = Path(temp) / "statement.pdf"
+        source.write_text(html, encoding="utf-8")
+        command = ["/usr/bin/chromium", "--headless", "--no-sandbox", "--disable-gpu", "--no-pdf-header-footer", f"--print-to-pdf={target}", source.as_uri()]
+        try:
+            subprocess.run(command, check=True, timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            content = target.read_bytes()
+        except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            logger.warning("Chromium original-statement renderer unavailable; using the RTL PDF fallback", exc_info=True)
+            return _supplier_statement_pdf(supplier, report_kind)
+    if not content.startswith(b"%PDF"):
+        raise RuntimeError("فشل إنشاء ملف كشف النظام الأصلي")
+    return content
