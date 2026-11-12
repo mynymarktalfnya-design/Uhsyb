@@ -50,6 +50,7 @@ def test_menu_uses_inline_keyboard_not_reply_keyboard():
     assert "inline_keyboard" in keyboard
     assert "keyboard" not in keyboard
     assert all("callback_data" in button for row in keyboard["inline_keyboard"] for button in row)
+    assert any(button.get("callback_data") == "/supplier_statements" for row in keyboard["inline_keyboard"] for button in row)
 
 
 def test_invalid_pdf_is_rejected_before_telegram_upload():
@@ -125,6 +126,27 @@ def test_legacy_reply_keyboard_labels_with_trailing_emoji_are_supported(monkeypa
     telegram._handle_text("test-chat", "جرد المخزون 📊")
     assert any("sales:today" in value for value in sent)
     assert any("تم إرسال ملف الجرد" in value for value in sent)
+
+
+def test_supplier_menu_and_selected_report_are_dispatched(monkeypatch):
+    supplier_id = "supplier-test-123"
+    telegram.db[telegram.C.suppliers].delete_many({})
+    telegram.db[telegram.C.suppliers].insert_one({"_id": supplier_id, "name": "تاجر الاختبار", "deleted_at": None})
+    api_calls = []
+    documents = []
+    monkeypatch.setattr(telegram, "_api", lambda method, **kwargs: api_calls.append((method, kwargs)) or {"ok": True})
+    monkeypatch.setattr(telegram, "send_document", lambda content, filename, caption, chat_id: documents.append((content, filename, caption, chat_id)) or {"ok": True})
+    monkeypatch.setattr(telegram, "_supplier_report_pdf", lambda sid, kind: (b"%PDF-1.4 supplier", f"{kind}.pdf", kind))
+
+    telegram._handle_text("test-chat", telegram.BUTTONS["supplier_statements"])
+    assert api_calls and api_calls[-1][0] == "sendMessage"
+    keyboard = api_calls[-1][1]["json"]["reply_markup"]
+    callbacks = [button["callback_data"] for row in keyboard["inline_keyboard"] for button in row]
+    assert f"supplier:{supplier_id}:detail" in callbacks
+    assert f"supplier:{supplier_id}:summary" in callbacks
+
+    telegram._handle_text("test-chat", f"supplier:{supplier_id}:detail")
+    assert documents and documents[0][1] == "detail.pdf"
 
 
 def test_offline_sync_notice_sends_reconnect_message(monkeypatch):

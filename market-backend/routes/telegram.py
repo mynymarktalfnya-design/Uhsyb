@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from database import C, db, get_db
 from inventory_audit_report import build_inventory_snapshot, render_inventory_pdf
+from routes.supplier_accounts import supplier_statement, supplier_summary_statement
 from utils.time import day_range_utc, month_range_utc
 from utils.deps import get_current_user, require_admin
 
@@ -40,6 +41,7 @@ BUTTONS = {
     "expenses_month": "💸 مصروفات الشهر",
     "low_stock": "📦 المخزون المنخفض",
     "inventory": "📊 جرد المخزون",
+    "supplier_statements": "📒 كشوف التجار",
     "help": "❓ مساعدة",
     "home": "🏠 القائمة الرئيسية",
 }
@@ -90,9 +92,79 @@ def _keyboard() -> dict:
             [button("purchases_today"), button("purchases_month")],
             [button("expenses_today"), button("expenses_month")],
             [button("low_stock"), button("inventory")],
-            [button("help"), button("home")],
+            [button("supplier_statements"), button("help")],
+            [button("home")],
         ]
     }
+
+
+def _supplier_keyboard() -> dict:
+    suppliers = list(db[C.suppliers].find(
+        {"deleted_at": None}, {"name": 1, "phone": 1}
+    ).sort("name", 1).limit(100))
+    rows = []
+    for supplier in suppliers:
+        supplier_id = str(supplier.get("_id") or "")
+        if not supplier_id:
+            continue
+        name = str(supplier.get("name") or "تاجر بدون اسم")[:34]
+        rows.append([
+            {"text": f"{name} — تفصيلي", "callback_data": f"supplier:{supplier_id}:detail"},
+            {"text": f"{name} — مختصر", "callback_data": f"supplier:{supplier_id}:summary"},
+        ])
+    return {"inline_keyboard": rows}
+
+
+def _send_supplier_menu(chat_id: str) -> None:
+    suppliers = list(db[C.suppliers].find({"deleted_at": None}, {"_id": 1}).limit(1))
+    if not suppliers:
+        send_message("لا يوجد تجار مسجلون في النظام.", chat_id, with_menu=True)
+        return
+    _api("sendMessage", json={
+        "chat_id": str(chat_id),
+        "text": "اختر التاجر ثم نوع الكشف المطلوب:",
+        "reply_markup": _supplier_keyboard(),
+    })
+
+
+def _supplier_report_pdf(supplier_id: str, report_kind: str) -> tuple[bytes, str, str]:
+    supplier = db[C.suppliers].find_one({"_id": supplier_id, "deleted_at": None})
+    if not supplier:
+        raise ValueError("التاجر غير موجود")
+    name = str(supplier.get("name") or "تاجر بدون اسم")
+    if report_kind == "detail":
+        statement = supplier_statement(supplier_id, None, None, db, None)
+        lines = [f"التاجر: {name}", f"الرصيد الختامي: {_money(statement.get('closing_balance', 0))} ر.ي", ""]
+        for entry in statement.get("entries", []):
+            created = entry.get("date")
+            when = created.astimezone(YEMEN_TZ).strftime("%Y-%m-%d %H:%M") if isinstance(created, datetime) else "—"
+            lines.append(
+                f"{when} | {entry.get('op_no', '—')} | {entry.get('description', '—')} | "
+                f"مدين: {_money(entry.get('debit', 0))} | دائن: {_money(entry.get('credit', 0))} | "
+                f"الرصيد: {_money(entry.get('balance', 0))}"
+            )
+        return _pdf(f"كشف حساب تاجر تفصيلي — {name}", lines), f"supplier_{supplier_id}_detail.pdf", "كشف حساب تاجر تفصيلي"
+    summary = supplier_summary_statement(supplier_id, None, None, db, None)
+    info = summary.get("summary", {})
+    lines = [
+        f"التاجر: {name}",
+        f"عدد فواتير الشراء: {info.get('invoice_count', 0)}",
+        f"إجمالي المشتريات: {_money(info.get('total_invoices', 0))} ر.ي",
+        f"عدد الدفعات: {info.get('payment_count', 0)}",
+        f"إجمالي الدفعات: {_money(info.get('total_payments', 0))} ر.ي",
+        f"الرصيد المتبقي: {_money(info.get('balance', 0))} ر.ي",
+    ]
+    return _pdf(f"كشف حساب تاجر مختصر — {name}", lines), f"supplier_{supplier_id}_summary.pdf", "كشف حساب تاجر مختصر"
+
+
+def _send_supplier_report(chat_id: str, supplier_id: str, report_kind: str) -> None:
+    content, filename, caption = _supplier_report_pdf(supplier_id, report_kind)
+    send_document(content, filename, f"✅ {caption}", chat_id)
+    _record_report_delivery(
+        kind=f"supplier_{report_kind}", period="all", report_format="pdf",
+        chat_id=chat_id, status="success", filename=filename,
+    )
+    _send_supplier_menu(chat_id)
 
 
 def _clear_command_menu() -> None:
@@ -329,7 +401,7 @@ def _button_key(value: str) -> str:
     """Normalize legacy Reply Keyboard labels and current Inline labels."""
     return "".join(
         ch for ch in unicodedata.normalize("NFKC", str(value))
-        if ch not in "📈💰💸📦📊❓🏠" and not ch.isspace() and unicodedata.category(ch) != "Cf"
+        if ch not in "📈💰💸📦📊📒❓🏠" and not ch.isspace() and unicodedata.category(ch) != "Cf"
     )
 
 
@@ -339,7 +411,13 @@ def _is_button(value: str, key: str) -> bool:
 
 def _handle_text(chat_id: str, text: str):
     normalized = text.strip()
-    if normalized in ("/start", "/menu") or _is_button(normalized, "home"):
+    if normalized.startswith("supplier:"):
+        parts = normalized.split(":")
+        if len(parts) == 3 and parts[2] in {"detail", "summary"}:
+            _send_supplier_report(chat_id, parts[1], parts[2])
+        else:
+            _send_supplier_menu(chat_id)
+    elif normalized in ("/start", "/menu") or _is_button(normalized, "home"):
         send_message("مرحبًا بك في بوت إدارة ميني ماركت الفنية 🏪\nاختر التقرير المطلوب من القائمة:", chat_id, with_menu=True)
     elif _is_button(normalized, "sales_today"):
         _send_requested_report(chat_id, "sales", "today", as_pdf=False)
@@ -365,12 +443,14 @@ def _handle_text(chat_id: str, text: str):
             send_message("تم إرسال ملف الجرد. اختر تقريرًا آخر:", chat_id, with_menu=True)
         except Exception:
             logger.warning("Telegram inventory menu follow-up failed", exc_info=True)
+    elif _is_button(normalized, "supplier_statements"):
+        _send_supplier_menu(chat_id)
     elif _is_button(normalized, "low_stock"):
         rows = _inventory_rows(low_only=True)
         text = "📦 المخزون المنخفض\n\n" + ("\n".join(f"{row['name']}: {row['quantity']:g} (الحد الأدنى {row['minimum']:g})" for row in rows) or "لا توجد منتجات منخفضة المخزون")
         send_message(text, chat_id, with_menu=True)
     elif _is_button(normalized, "help"):
-        send_message("استخدم الأزرار لاختيار التقرير. المبيعات تُرسل كنص، والمشتريات والمصروفات وجرد المخزون التفصيلي تُرسل كملفات PDF. كشوف العملاء والموردين تُطبع من صفحات الكشوف داخل النظام.", chat_id, with_menu=True)
+        send_message("استخدم الأزرار لاختيار التقرير. المبيعات تُرسل كنص، والمشتريات والمصروفات والجرد وكشوف التجار تُرسل كملفات PDF. في كشوف التجار اختر التفصيلي أو المختصر.", chat_id, with_menu=True)
     else:
         send_message("لم أفهم الطلب. استخدم أزرار القائمة الرئيسية.", chat_id, with_menu=True)
 
@@ -478,8 +558,28 @@ def offline_sync_notice(payload: OfflineSyncNotice, _u=Depends(get_current_user)
             f"تمت المزامنة بنجاح: {payload.success} عملية{device}"
         )
     try:
-        send_message(text, target, with_menu=False)
+        result = send_message(text, target, with_menu=False)
+        message_id = ((result.get("result") or {}).get("message_id") if isinstance(result, dict) else None)
+        logger.info(
+            "Telegram offline sync notice sent successfully: success=%s failed=%s chat_id=%s message_id=%s",
+            payload.success, payload.failed, target, message_id or "—",
+        )
+        _record_report_delivery(
+            kind="offline_sync",
+            period=payload.device or "reconnect",
+            report_format="text",
+            chat_id=target,
+            status="success",
+        )
         return {"ok": True, "sent": True, "success": payload.success, "failed": payload.failed}
     except Exception as exc:
+        _record_report_delivery(
+            kind="offline_sync",
+            period=payload.device or "reconnect",
+            report_format="text",
+            chat_id=target,
+            status="failed",
+            error=str(exc),
+        )
         logger.warning("Offline sync Telegram notice failed", exc_info=True)
         return {"ok": False, "sent": False, "reason": str(exc)[:160]}

@@ -9,9 +9,53 @@
  */
 
 const DB_NAME = 'mmf-offline-db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const QUEUE_STORE = 'sync_queue';
 const CACHE_STORE = 'response_cache';
+const CRYPTO_SALT = 'uhsyb-offline-first-v1';
+const PBKDF2_ITERATIONS = 100000;
+
+function getSessionSecret() {
+  const secret = typeof localStorage !== 'undefined' ? localStorage.getItem('mm_token') : '';
+  if (!secret) throw new Error('لا يمكن تشفير البيانات المحلية بدون جلسة مستخدم صالحة');
+  return secret;
+}
+
+function toBase64(bytes) {
+  let binary = '';
+  bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+  return btoa(binary);
+}
+
+function fromBase64(value) {
+  return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
+}
+
+async function deriveKey() {
+  const material = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(getSessionSecret()), 'PBKDF2', false, ['deriveKey'],
+  );
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: new TextEncoder().encode(CRYPTO_SALT), iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
+    material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'],
+  );
+}
+
+async function encryptValue(value) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey();
+  const encoded = new TextEncoder().encode(JSON.stringify(value));
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
+  return { v: 1, iv: toBase64(iv), ciphertext: toBase64(new Uint8Array(ciphertext)) };
+}
+
+async function decryptValue(payload) {
+  const key = await deriveKey();
+  const plaintext = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: fromBase64(payload.iv) }, key, fromBase64(payload.ciphertext),
+  );
+  return JSON.parse(new TextDecoder().decode(plaintext));
+}
 
 /** Open IndexedDB (lazy) */
 function openDB() {
@@ -35,11 +79,12 @@ function openDB() {
 export async function enqueueRequest({ url, method, body, headers }) {
   try {
     const db = await openDB();
+    const payload = await encryptValue({ body, headers });
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(QUEUE_STORE, 'readwrite');
       const store = tx.objectStore(QUEUE_STORE);
       const item = {
-        url, method, body, headers,
+        url, method, encrypted: true, payload,
         ts: Date.now(),
         retries: 0,
       };
@@ -56,9 +101,10 @@ export async function enqueueRequest({ url, method, body, headers }) {
 export async function cacheResponse(key, data, headers = {}) {
   try {
     const db = await openDB();
+    const payload = await encryptValue({ data, headers });
     await new Promise((resolve, reject) => {
       const tx = db.transaction(CACHE_STORE, 'readwrite');
-      const req = tx.objectStore(CACHE_STORE).put({ key, data, headers, ts: Date.now() });
+      const req = tx.objectStore(CACHE_STORE).put({ key, encrypted: true, payload, ts: Date.now() });
       req.onsuccess = resolve;
       req.onerror = () => reject(req.error);
     });
@@ -70,7 +116,14 @@ export async function readCachedResponse(key) {
     const db = await openDB();
     return await new Promise((resolve, reject) => {
       const req = db.transaction(CACHE_STORE, 'readonly').objectStore(CACHE_STORE).get(key);
-      req.onsuccess = () => resolve(req.result || null);
+      req.onsuccess = async () => {
+        if (!req.result) return resolve(null);
+        if (!req.result.encrypted) return resolve(req.result);
+        try {
+          const value = await decryptValue(req.result.payload);
+          resolve({ key: req.result.key, ...value, ts: req.result.ts });
+        } catch { resolve(null); }
+      };
       req.onerror = () => reject(req.error);
     });
   } catch { return null; }
@@ -126,10 +179,11 @@ async function flushQueueInternal({ notify = true } = {}) {
   let success = 0, failed = 0;
   for (const item of items) {
     try {
+      const request = item.encrypted ? await decryptValue(item.payload) : item;
       const res = await fetch(item.url, {
         method: item.method,
-        headers: item.headers || { 'Content-Type': 'application/json' },
-        body: item.body,
+        headers: request.headers || { 'Content-Type': 'application/json' },
+        body: request.body,
       });
       if (res.ok) {
         await removeFromQueue(item.id);
