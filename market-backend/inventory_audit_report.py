@@ -115,12 +115,12 @@ def render_inventory_pdf(snapshot):
     page = landscape(A4)
     doc = SimpleDocTemplate(out, pagesize=page, rightMargin=8 * mm, leftMargin=8 * mm, topMargin=7 * mm, bottomMargin=10 * mm, title="جرد المخزون - ميني ماركت الفنية")
     styles = getSampleStyleSheet()
-    normal = ParagraphStyle("InventoryNormal", parent=styles["Normal"], fontName=FONT, fontSize=7.3, leading=8.6, alignment=TA_RIGHT, spaceAfter=0, spaceBefore=0)
-    bold = ParagraphStyle("InventoryBold", parent=normal, fontName=FONT_BOLD, fontSize=7.8, leading=9.2, spaceAfter=0, spaceBefore=0)
-    title = ParagraphStyle("InventoryTitle", parent=bold, fontSize=15, leading=17, alignment=TA_RIGHT, textColor=colors.white)
-    subtitle = ParagraphStyle("InventorySubtitle", parent=normal, fontSize=8, leading=10, alignment=TA_RIGHT, textColor=colors.HexColor("#475569"))
-    label = ParagraphStyle("InventoryLabel", parent=normal, fontSize=7.5, leading=9, alignment=TA_CENTER, textColor=colors.HexColor("#475569"))
-    value = ParagraphStyle("InventoryValue", parent=bold, fontSize=12, leading=14, alignment=TA_CENTER, textColor=colors.HexColor("#0f2948"))
+    normal = ParagraphStyle("InventoryNormal", parent=styles["Normal"], fontName=FONT, fontSize=8.2, leading=9.8, alignment=TA_RIGHT, spaceAfter=0, spaceBefore=0)
+    bold = ParagraphStyle("InventoryBold", parent=normal, fontName=FONT_BOLD, fontSize=8.8, leading=10.5, spaceAfter=0, spaceBefore=0)
+    title = ParagraphStyle("InventoryTitle", parent=bold, fontSize=16, leading=18, alignment=TA_RIGHT, textColor=colors.white)
+    subtitle = ParagraphStyle("InventorySubtitle", parent=normal, fontSize=8.5, leading=10.5, alignment=TA_RIGHT, textColor=colors.HexColor("#334155"))
+    label = ParagraphStyle("InventoryLabel", parent=normal, fontSize=8.2, leading=9.8, alignment=TA_CENTER, textColor=colors.HexColor("#1e293b"))
+    value = ParagraphStyle("InventoryValue", parent=bold, fontSize=13, leading=15, alignment=TA_CENTER, textColor=colors.HexColor("#0f2948"))
     story = []
 
     brand = Table([[_p("M", ParagraphStyle("InventoryLogo", parent=bold, fontSize=18, alignment=TA_CENTER, textColor=colors.HexColor("#0f172a"))), _p("ميني ماركت الفنية\nنظام إدارة الميني ماركت", ParagraphStyle("InventoryBrand", parent=bold, fontSize=10, leading=12, textColor=colors.white))]], colWidths=[17 * mm, 72 * mm], rowHeights=[17 * mm])
@@ -154,7 +154,7 @@ def render_inventory_pdf(snapshot):
         data.append([_p(row["line_no"], normal), _p(row["barcode"], normal), _p(row["name"], bold), _p(row["unit"], normal), _p(ppc, normal), _p(f'{pieces:,.2f}', normal), _p(f'{cartons:,.2f}', normal), _p(f'{float(row.get("unit_cost", 0) or 0):,.2f}', normal), _p(f'{value:,.2f}', normal)])
     # A4 landscape printable width is about 285 mm after margins.
     table = Table(data, colWidths=[9*mm, 31*mm, 72*mm, 18*mm, 22*mm, 27*mm, 29*mm, 32*mm, 38*mm], repeatRows=1, splitByRow=1, rowSplitRange=(1, -1))
-    table.setStyle(TableStyle([("BACKGROUND", (0,0), (-1,0), colors.HexColor("#0f2948")), ("TEXTCOLOR", (0,0), (-1,0), colors.white), ("GRID", (0,0), (-1,-1), .2, colors.grey), ("VALIGN", (0,0), (-1,-1), "MIDDLE"), ("ALIGN", (0,0), (-1,-1), "RIGHT"), ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.white, colors.HexColor("#f8fafc")]), ("FONTNAME", (0,0), (-1,-1), FONT), ("LEFTPADDING", (0,0), (-1,-1), 1.5), ("RIGHTPADDING", (0,0), (-1,-1), 1.5), ("TOPPADDING", (0,0), (-1,-1), 1), ("BOTTOMPADDING", (0,0), (-1,-1), 1)]))
+    table.setStyle(TableStyle([("BACKGROUND", (0,0), (-1,0), colors.HexColor("#0b2340")), ("TEXTCOLOR", (0,0), (-1,0), colors.white), ("GRID", (0,0), (-1,-1), .35, colors.HexColor("#94a3b8")), ("VALIGN", (0,0), (-1,-1), "MIDDLE"), ("ALIGN", (0,0), (-1,-1), "RIGHT"), ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.white, colors.HexColor("#eef4f8")]), ("FONTNAME", (0,0), (-1,-1), FONT), ("LEFTPADDING", (0,0), (-1,-1), 2.2), ("RIGHTPADDING", (0,0), (-1,-1), 2.2), ("TOPPADDING", (0,0), (-1,-1), 2.2), ("BOTTOMPADDING", (0,0), (-1,-1), 2.2)]))
     story += [table, Spacer(1, 2 * mm), _p("ملاحظات الجرد: " + (snapshot.get("notes") or "—"), normal)]
     signatures = [[_p("مسؤول الجرد", bold), _p("المراجع", bold), _p("مدير النظام", bold)], [_p("الاسم: __________  التوقيع: __________  التاريخ: ______", normal), _p("الاسم: __________  التوقيع: __________  التاريخ: ______", normal), _p("الاسم: __________  التوقيع: __________  التاريخ: ______", normal)]]
     story.append(Table(signatures, colWidths=[82*mm, 82*mm, 82*mm], rowHeights=[5*mm, 8*mm], style=[("GRID", (0,0), (-1,-1), .25, colors.grey), ("VALIGN", (0,0), (-1,-1), "MIDDLE"), ("LEFTPADDING", (0,0), (-1,-1), 2), ("RIGHTPADDING", (0,0), (-1,-1), 2)]))
