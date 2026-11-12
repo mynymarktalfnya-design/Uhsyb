@@ -395,7 +395,7 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
     <div
       dir="rtl"
       data-testid="pos-page"
-      className="pos-modern grid grid-cols-1 min-[800px]:grid-cols-[minmax(0,1fr)_42%] min-[1200px]:grid-cols-[minmax(0,1fr)_40%] min-h-0 overflow-hidden bg-[#0d0d1a] text-white"
+      className="pos-modern grid grid-cols-1 min-[800px]:grid-cols-[minmax(0,1fr)_30%] min-[1200px]:grid-cols-[minmax(0,1fr)_27%] min-h-0 overflow-hidden bg-[#0d0d1a] text-white"
       style={{ height: 'calc(100vh - 60px)' }}
     >
       {
@@ -703,16 +703,16 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
 
       {/* ══════ CART TABLE ═══════════════════════════════════════════ */}
       {/* Sticky table header + clear-cart action */}
-      <div className="pos-cart-header sticky top-0 z-20 flex-shrink-0 flex items-center gap-2 px-3 py-1.5 bg-slate-900 border-y border-slate-800/80 text-[10px] font-bold text-slate-500 shadow-[0_2px_8px_rgba(0,0,0,.25)]">
+      <div className="pos-cart-header sticky top-0 z-20 flex-shrink-0 flex items-center gap-2 px-4 py-2 bg-slate-900 border-y border-amber-500/30 text-xs font-bold text-slate-400 shadow-[0_2px_8px_rgba(0,0,0,.25)]">
         <div className="flex-1 flex items-center gap-2 min-w-0">
-          <span className="text-amber-300 font-extrabold">المنتجات المضافة</span>
+          <span className="text-amber-300 text-sm font-extrabold">المنتجات المضافة للسلة</span>
           <span className="text-slate-600">({cart.length})</span>
           <button
             type="button"
             onClick={clearCart}
             disabled={!cart.length}
             data-testid="pos-clear-cart-btn"
-            className="flex-shrink-0 flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[10px] font-extrabold text-rose-300 transition-all hover:bg-rose-500/20 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-35"
+            className="flex-shrink-0 flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-extrabold text-rose-300 transition-all hover:bg-rose-500/20 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-35"
             title="مسح السلة"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -741,7 +741,7 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
               <div
                 key={it.product_id}
                 data-testid={`cart-item-${i}`}
-                className={`flex items-center gap-0 px-3 py-2.5 border-b border-slate-800/50 ${i % 2 === 0 ? 'bg-transparent' : 'bg-slate-900/30'}`}
+                className={`flex items-center gap-0 px-4 py-3.5 border-b border-slate-800/50 ${i % 2 === 0 ? 'bg-transparent' : 'bg-slate-900/30'}`}
               >
                 {/* Delete */}
                 <div className="w-8 flex-shrink-0 flex items-center justify-center">
@@ -754,8 +754,8 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
                 </div>
                 {/* Product name + SKU */}
                 <div className="flex-1 min-w-0 text-right pr-1">
-                  <p className="text-sm font-bold text-white leading-snug line-clamp-1">{it.name}</p>
-                  <p className="text-[10px] text-slate-600 font-mono">
+                  <p className="text-base font-extrabold text-white leading-snug line-clamp-2">{it.name}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500 font-mono">
                     {it.sku} · {it.sale_unit === 'carton'
                       ? `كرتون (${it.pieces_per_carton || 1} قطعة)`
                       : 'قطعة'}
@@ -773,7 +773,7 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
                     type="number"
                     value={it.quantity}
                     onChange={(e) => setQtyDirect(i, e.target.value)}
-                    className="w-9 h-7 text-center text-sm font-extrabold bg-slate-800/80 text-amber-300 rounded-lg border border-slate-700/60 focus:outline-none focus:border-amber-500 tabular-nums"
+                    className="w-11 h-9 text-center text-base font-extrabold bg-slate-800/80 text-amber-300 rounded-lg border border-slate-700/60 focus:outline-none focus:border-amber-500 tabular-nums"
                     min="0"
                   />
                   <button
@@ -785,13 +785,13 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
                 </div>
                 {/* Unit price */}
                 <div className="w-20 flex-shrink-0 text-center">
-                  <p className="text-xs font-bold text-slate-300 tabular-nums">{fmt(it.unit_price)}</p>
-                  <p className="text-[9px] text-slate-600">ريال</p>
+                  <p className="text-sm font-bold text-slate-300 tabular-nums">{fmt(it.unit_price)}</p>
+                  <p className="text-[10px] text-slate-600">ريال</p>
                 </div>
                 {/* Line total */}
                 <div className="w-20 flex-shrink-0 text-center">
-                  <p className="text-sm font-extrabold text-amber-400 tabular-nums">{fmt(lineTotal)}</p>
-                  <p className="text-[9px] text-slate-600">ريال</p>
+                  <p className="text-base font-extrabold text-amber-400 tabular-nums">{fmt(lineTotal)}</p>
+                  <p className="text-[10px] text-slate-600">ريال</p>
                 </div>
               </div>
             );
