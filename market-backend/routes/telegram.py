@@ -127,43 +127,187 @@ def _send_supplier_menu(chat_id: str) -> None:
     })
 
 
+def _supplier_statement_pdf(supplier: dict, report_kind: str) -> bytes:
+    """Render the same branded A4-landscape statement structure used by the UI."""
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_CENTER, TA_RIGHT
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import (HRFlowable, Paragraph, SimpleDocTemplate, Spacer,
+                                    Table, TableStyle)
+
+    dark = colors.HexColor("#0f172a")
+    amber = colors.HexColor("#f59e0b")
+    green = colors.HexColor("#10b981")
+    red = colors.HexColor("#dc2626")
+    slate = colors.HexColor("#64748b")
+    light = colors.HexColor("#f8fafc")
+    border = colors.HexColor("#e2e8f0")
+    font_path = os.environ.get("TELEGRAM_PDF_FONT", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+    font = "Helvetica"
+    if Path(font_path).exists():
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+        pdfmetrics.registerFont(TTFont("UhsybFont", font_path))
+        font = "UhsybFont"
+
+    styles = getSampleStyleSheet()
+    def p(value, size=8.5, color=dark, bold=False, align=TA_RIGHT, leading=None):
+        text = _rtl(str(value if value not in (None, "") else "—"))
+        return Paragraph(text, ParagraphStyle(
+            "uhsyb", parent=styles["Normal"], fontName=font, fontSize=size,
+            leading=leading or size * 1.35, textColor=color, alignment=align,
+        ))
+
+    def money_value(value):
+        return f"{_money(value)} ر.ي"
+
+    name = str(supplier.get("name") or "تاجر بدون اسم")
+    phone = str(supplier.get("phone") or "—")
+    address = str(supplier.get("address") or "صنعاء - شارع حدة - جوار معهد الفنية")
+    story = []
+
+    if report_kind == "detail":
+        statement = supplier_statement(str(supplier["_id"]), None, None, db, None)
+        summary = statement.get("summary", {})
+        closing = statement.get("closing_balance", 0)
+        title = "كشف حساب تاجر تفصيلي"
+        meta = [
+            [p("التاجر", 8, slate), p(name, 9.5, dark, True), p("الهاتف", 8, slate), p(phone, 9.5)],
+            [p("العنوان", 8, slate), p(address, 8.5), p("الفترة", 8, slate), p("جميع المعاملات", 8.5)],
+            [p("الرصيد الافتتاحي", 8, slate), p(money_value(statement.get("opening_balance", 0)), 8.5, dark, True), p("الحالة", 8, slate), p("مسدد بالكامل" if abs(float(closing)) < 0.01 else "متبقي على الحساب", 8.5, green if abs(float(closing)) < 0.01 else red, True)],
+        ]
+        kpis = [
+            ("إجمالي المشتريات", summary.get("total_invoices", 0), red),
+            ("إجمالي المدفوع", summary.get("total_paid", 0), green),
+            ("مدفوع عند التوريد", summary.get("paid_on_invoices", 0), colors.HexColor("#0ea5e9")),
+            ("آجل الفواتير", summary.get("invoice_credit_remaining", 0), colors.HexColor("#7c3aed")),
+            ("إجمالي المرتجعات", summary.get("total_returns", 0), amber),
+            ("الرصيد النهائي", closing, green if abs(float(closing)) < 0.01 else red),
+        ]
+        headers = ["الرصيد", "دائن", "مدين", "المسجل بواسطة", "البيان", "التاجر", "رقم العملية", "التاريخ"]
+        rows = [[p("الرصيد الافتتاحي", 8, slate), "—", money_value(statement.get("opening_balance", 0)), "—", p("رصيد افتتاحي", 8.5, dark, True), p(name, 8.5), "—", "—"]]
+        for entry in statement.get("entries", []):
+            created = entry.get("date")
+            when = created.astimezone(YEMEN_TZ).strftime("%Y-%m-%d %H:%M") if isinstance(created, datetime) else "—"
+            desc = str(entry.get("description") or entry.get("type") or "—")
+            extras = []
+            if entry.get("payment_method"): extras.append(str(entry["payment_method"]))
+            if entry.get("supplier_invoice_no"): extras.append(f"رقم فاتورة التاجر: {entry['supplier_invoice_no']}")
+            if entry.get("remaining", 0) > 0: extras.append(f"متبقي الفاتورة: {money_value(entry['remaining'])}")
+            if entry.get("reason"): extras.append(f"السبب: {entry['reason']}")
+            item_lines = []
+            for item in entry.get("items") or []:
+                item_lines.append(f"{item.get('product_name') or '—'} — {item.get('quantity', 0):g} — {money_value(item.get('total', 0))}")
+            if item_lines: extras.append("تفاصيل الأصناف: " + "؛ ".join(item_lines))
+            if entry.get("notes"): extras.append(f"ملاحظة: {entry['notes']}")
+            # Keep the reportlab paragraph plain text; shaping Arabic around
+            # HTML break tags can produce malformed paragraph markup.
+            desc_html = desc + (" — " + " — ".join(extras) if extras else "")
+            rows.append([
+                p(money_value(entry.get("balance", 0)), 8.5, dark, True),
+                p(money_value(entry.get("credit", 0)) if entry.get("credit", 0) else "—", 8.5, green if entry.get("credit", 0) else slate, True, TA_CENTER),
+                p(money_value(entry.get("debit", 0)) if entry.get("debit", 0) else "—", 8.5, red if entry.get("debit", 0) else slate, True, TA_CENTER),
+                p(entry.get("created_by_name") or "—", 7.5, dark, True, TA_CENTER),
+                p(desc_html, 7.5), p(name, 7.5), p(entry.get("op_no") or "—", 7.5, slate, False, TA_CENTER), p(when, 7.5, slate, False, TA_CENTER),
+            ])
+        rows.append([p(money_value(closing), 9, dark, True), "—", "—", "—", p("الرصيد الختامي", 9, dark, True), "—", "—", "—"])
+        filename_suffix = "detail"
+    else:
+        statement = supplier_summary_statement(str(supplier["_id"]), None, None, db, None)
+        summary = statement.get("summary", {})
+        title = "ملخص كشف حساب تاجر"
+        meta = [
+            [p("اسم التاجر", 8, slate), p(name, 9.5, dark, True), p("العنوان", 8, slate), p(address, 8.5)],
+            [p("رقم الجوال", 8, slate), p(phone, 8.5), p("رقم الكشف", 8, slate), p(statement.get("report_no") or "—", 8.5, dark, True)],
+            [p("تاريخ الإصدار", 8, slate), p(statement.get("issued_at") or "—", 8.5), p("الفترة", 8, slate), p("كل المعاملات", 8.5)],
+        ]
+        kpis = [
+            ("إجمالي فواتير الشراء", summary.get("total_invoices", 0), red),
+            ("إجمالي الدفعات للتاجر", summary.get("total_payments", 0), green),
+            ("المستحق للتاجر", summary.get("balance", 0), colors.HexColor("#7c3aed")),
+        ]
+        headers = ["الرصيد", "المبلغ", "رقم الدفعة", "رقم الفاتورة", "نوع الحركة", "تاريخ الحركة"]
+        rows = []
+        for movement in statement.get("movements", []):
+            created = movement.get("date")
+            when = created.astimezone(YEMEN_TZ).strftime("%Y-%m-%d %H:%M") if isinstance(created, datetime) else "—"
+            is_payment = movement.get("movement_type") == "دفعة للتاجر"
+            rows.append([
+                p(money_value(movement.get("balance_after", 0)), 8.5, red if float(movement.get("balance_after", 0)) < 0 else dark, True, TA_CENTER),
+                p(money_value(movement.get("amount", 0)), 8.5, green if is_payment else red, True, TA_CENTER),
+                p(movement.get("payment_no") or "—", 7.5, slate, False, TA_CENTER),
+                p(movement.get("invoice_no") or "—", 7.5, slate, False, TA_CENTER),
+                p(movement.get("movement_type") or "—", 8, green if is_payment else red, True, TA_CENTER),
+                p(when, 7.5, slate, False, TA_CENTER),
+            ])
+        if not rows:
+            rows.append([p("لا توجد حركات في الفترة المحددة", 9, slate, False, TA_CENTER), "", "", "", "", ""])
+        filename_suffix = "summary"
+
+    # Branded header: same dark store banner, amber rule, metadata, KPI cards, then ledger.
+    logo = Table([[p("M", 18, dark, True, TA_CENTER)]], colWidths=[16 * mm], rowHeights=[16 * mm])
+    logo.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), amber), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("BOX", (0, 0), (-1, -1), 0, amber)]))
+    brand = Table([[logo, p("ميني ماركت الفنية — نظام إدارة الميني ماركت", 10, colors.white, True)]], colWidths=[18 * mm, 70 * mm])
+    brand.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), dark), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8)]))
+    title_table = Table([[brand, p(f"{title} — هاتف: 779008092", 12, colors.white, True, TA_RIGHT)]], colWidths=[100 * mm, 160 * mm])
+    title_table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), dark), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10)]))
+    story.extend([title_table, HRFlowable(width="100%", thickness=4, color=amber, spaceBefore=0, spaceAfter=10), Table(meta, colWidths=[28 * mm, 80 * mm, 28 * mm, 80 * mm], style=TableStyle([("GRID", (0, 0), (-1, -1), .3, border), ("BACKGROUND", (0, 0), (-1, -1), light), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6)])), Spacer(1, 8)])
+    kpi_cells = []
+    for label, value, color in kpis:
+        cell = Table([[p(label, 7, colors.white, False, TA_CENTER)], [p(money_value(value), 11, colors.white, True, TA_CENTER)]], colWidths=[40 * mm], rowHeights=[8 * mm, 12 * mm])
+        cell.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), color), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4)]))
+        kpi_cells.append(cell)
+    story.extend([Table([kpi_cells], colWidths=[40 * mm] * len(kpi_cells), style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3)])), Spacer(1, 10)])
+
+    table_data = [[p(h, 8, colors.white, True, TA_CENTER) for h in headers]] + rows
+    column_widths = ([30, 28, 28, 37, 65, 32, 35, 40] if report_kind == "detail" else [35, 38, 35, 40, 45, 60])
+    ledger = Table(table_data, repeatRows=1, colWidths=[width * mm for width in column_widths])
+    ledger_style = [
+        ("BACKGROUND", (0, 0), (-1, 0), dark), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("GRID", (0, 0), (-1, -1), .3, border), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+    ]
+    for idx in range(1, len(table_data)):
+        ledger_style.append(("BACKGROUND", (0, idx), (-1, idx), colors.white if idx % 2 else light))
+    ledger.setStyle(TableStyle(ledger_style))
+    story.append(ledger)
+    if report_kind == "summary":
+        story.append(Spacer(1, 8))
+        story.append(Table([[p("المبالغ المدفوعة للتاجر مستقلة عن قيمة الفاتورة الأصلية ولا تُخصم منها داخل الجدول.", 8, slate, False, TA_RIGHT)]], colWidths=[260 * mm], style=TableStyle([("BACKGROUND", (0, 0), (-1, -1), light), ("BOX", (0, 0), (-1, -1), .5, border), ("PADDING", (0, 0), (-1, -1), 8)])))
+    story.extend([Spacer(1, 8), p("ميني ماركت الفنية — هاتف: 779008092 — تم إنشاء الكشف آلياً من النظام", 7, slate, False, TA_CENTER)])
+    stream = io.BytesIO()
+    doc = SimpleDocTemplate(stream, pagesize=landscape(A4), rightMargin=12 * mm, leftMargin=12 * mm, topMargin=10 * mm, bottomMargin=10 * mm)
+    doc.build(story)
+    return stream.getvalue()
+
+
 def _supplier_report_pdf(supplier_id: str, report_kind: str) -> tuple[bytes, str, str]:
     supplier = db[C.suppliers].find_one({"_id": supplier_id, "deleted_at": None})
     if not supplier:
         raise ValueError("التاجر غير موجود")
-    name = str(supplier.get("name") or "تاجر بدون اسم")
-    if report_kind == "detail":
-        statement = supplier_statement(supplier_id, None, None, db, None)
-        lines = [f"التاجر: {name}", f"الرصيد الختامي: {_money(statement.get('closing_balance', 0))} ر.ي", ""]
-        for entry in statement.get("entries", []):
-            created = entry.get("date")
-            when = created.astimezone(YEMEN_TZ).strftime("%Y-%m-%d %H:%M") if isinstance(created, datetime) else "—"
-            lines.append(
-                f"{when} | {entry.get('op_no', '—')} | {entry.get('description', '—')} | "
-                f"مدين: {_money(entry.get('debit', 0))} | دائن: {_money(entry.get('credit', 0))} | "
-                f"الرصيد: {_money(entry.get('balance', 0))}"
-            )
-        return _pdf(f"كشف حساب تاجر تفصيلي — {name}", lines), f"supplier_{supplier_id}_detail.pdf", "كشف حساب تاجر تفصيلي"
-    summary = supplier_summary_statement(supplier_id, None, None, db, None)
-    info = summary.get("summary", {})
-    lines = [
-        f"التاجر: {name}",
-        f"عدد فواتير الشراء: {info.get('invoice_count', 0)}",
-        f"إجمالي المشتريات: {_money(info.get('total_invoices', 0))} ر.ي",
-        f"عدد الدفعات: {info.get('payment_count', 0)}",
-        f"إجمالي الدفعات: {_money(info.get('total_payments', 0))} ر.ي",
-        f"الرصيد المتبقي: {_money(info.get('balance', 0))} ر.ي",
-    ]
-    return _pdf(f"كشف حساب تاجر مختصر — {name}", lines), f"supplier_{supplier_id}_summary.pdf", "كشف حساب تاجر مختصر"
+    content = _supplier_statement_pdf(supplier, report_kind)
+    name = str(supplier.get("name") or "supplier").replace(" ", "_")
+    label = "كشف حساب تاجر تفصيلي" if report_kind == "detail" else "ملخص كشف حساب تاجر"
+    return content, f"statement_{name}_{report_kind}.pdf", label
 
 
 def _send_supplier_report(chat_id: str, supplier_id: str, report_kind: str) -> None:
-    content, filename, caption = _supplier_report_pdf(supplier_id, report_kind)
-    send_document(content, filename, f"✅ {caption}", chat_id)
-    _record_report_delivery(
-        kind=f"supplier_{report_kind}", period="all", report_format="pdf",
-        chat_id=chat_id, status="success", filename=filename,
-    )
+    filename = None
+    try:
+        content, filename, caption = _supplier_report_pdf(supplier_id, report_kind)
+        send_document(content, filename, f"✅ {caption}", chat_id)
+        _record_report_delivery(
+            kind=f"supplier_{report_kind}", period="all", report_format="pdf",
+            chat_id=chat_id, status="success", filename=filename,
+        )
+    except Exception as exc:
+        _record_report_delivery(
+            kind=f"supplier_{report_kind}", period="all", report_format="pdf",
+            chat_id=chat_id, status="failed", filename=filename, error=exc,
+        )
+        raise
     _send_supplier_menu(chat_id)
 
 
@@ -501,7 +645,10 @@ async def webhook(request: Request):
     callback = update.get("callback_query") or {}
     message = update.get("message") or update.get("edited_message") or callback.get("message") or {}
     chat = message.get("chat") or {}
-    text = message.get("text") or callback.get("data")
+    # Inline callbacks carry the actionable value in callback_query.data while
+    # callback_query.message.text is only the old menu caption. Prefer data or
+    # every Inline button is incorrectly treated as an unknown text command.
+    text = callback.get("data") if callback else (message.get("text") or update.get("text"))
     if chat.get("id") is not None and text:
         if _chat_id() and str(chat["id"]) != _chat_id():
             return {"ok": True, "ignored": "unauthorized_chat"}

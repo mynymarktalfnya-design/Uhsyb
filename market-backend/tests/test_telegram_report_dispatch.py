@@ -1,5 +1,6 @@
 import os
 import sys
+import asyncio
 from pathlib import Path
 
 os.environ.pop("NEON_DATABASE_URL", None)
@@ -147,6 +148,31 @@ def test_supplier_menu_and_selected_report_are_dispatched(monkeypatch):
 
     telegram._handle_text("test-chat", f"supplier:{supplier_id}:detail")
     assert documents and documents[0][1] == "detail.pdf"
+
+
+def test_inline_callback_data_is_used_instead_of_menu_caption(monkeypatch):
+    seen = []
+    monkeypatch.setattr(telegram, "_chat_id", lambda: "test-chat")
+    monkeypatch.setattr(telegram, "_api", lambda *args, **kwargs: {"ok": True})
+    monkeypatch.setattr(telegram, "_handle_text", lambda chat_id, text: seen.append((chat_id, text)))
+
+    class FakeRequest:
+        async def json(self):
+            return {
+                "callback_query": {
+                    "id": "callback-test",
+                    "data": "/sales_today",
+                    "message": {"chat": {"id": "test-chat"}, "text": "مرحبًا بك في بوت إدارة ميني ماركت الفنية"},
+                }
+            }
+
+        @property
+        def headers(self):
+            return {}
+
+    result = asyncio.run(telegram.webhook(FakeRequest()))
+    assert result["processed"] is True and result["delivery_ok"] is True
+    assert seen == [("test-chat", "/sales_today")]
 
 
 def test_offline_sync_notice_sends_reconnect_message(monkeypatch):
