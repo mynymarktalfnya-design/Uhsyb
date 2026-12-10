@@ -14,6 +14,7 @@ import api, { formatApiError } from '../../lib/api';
 import { exportVoucherPDF } from '../../lib/pdfExport';
 
 const fmt = (n) => new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 }).format(Number(n) || 0);
+const WALLET_LABELS = { jaib: 'جيب', fluusak: 'فلوسك', hasib: 'حاسب' };
 
 const STEPS = {
   PICK_SALE:    1,  // اختر الفاتورة
@@ -88,7 +89,12 @@ const PosReturnsDialog = ({ open, onClose, onCompleted }) => {
       setReturnQtys(initial);
       setStep(STEPS.PICK_ITEMS);
     } catch (e) {
-      toast({ title: 'تعذّر تحميل أصناف الفاتورة', description: formatApiError(e), variant: 'destructive' });
+      const message = formatApiError(e);
+      toast({
+        title: message.includes('انتهت مهلة') ? 'تم رفض المرتجع' : 'تعذّر تحميل أصناف الفاتورة',
+        description: message,
+        variant: 'destructive',
+      });
     }
   };
 
@@ -182,6 +188,11 @@ const PosReturnsDialog = ({ open, onClose, onCompleted }) => {
         return_type: data.return_type,
         items: data.items,
         invoice_no: selectedSale.invoice_no,
+        walletMethod: data.wallet_method,
+        walletDeducted: data.wallet_deducted,
+        walletBalanceAfter: data.wallet_balance_after,
+        walletBalances: data.wallet_balances,
+        telegram: data.telegram,
       });
       setStep(STEPS.RECEIPT);
       onCompleted?.();
@@ -223,6 +234,11 @@ const PosReturnsDialog = ({ open, onClose, onCompleted }) => {
         settlement: data.settlement,
         message: data.message,
         old_invoice_no: selectedSale.invoice_no,
+        walletMethod: data.return?.wallet_method,
+        walletDeducted: data.return?.wallet_deducted,
+        walletBalanceAfter: data.return?.wallet_balance_after,
+        walletBalances: data.return?.wallet_balances,
+        telegram: data.return?.telegram,
       });
       setStep(STEPS.RECEIPT);
       onCompleted?.();
@@ -295,8 +311,9 @@ const PosReturnsDialog = ({ open, onClose, onCompleted }) => {
                   >
                     <div className="flex items-center justify-between mb-2">
                       <span className="font-mono font-bold text-amber-700 text-base">{s.invoice_no}</span>
-                      <span className="text-xs bg-slate-100 px-2 py-0.5 rounded-full text-slate-600">
-                        {s.payment_method}
+                      <span className={`text-xs px-2 py-0.5 rounded-full ${s.return_window_open === false
+                        ? 'bg-rose-100 text-rose-700 font-bold' : 'bg-slate-100 text-slate-600'}`}>
+                        {s.return_window_open === false ? 'مرفوض: انتهت مهلة 24 ساعة' : s.payment_method}
                       </span>
                     </div>
                     <p className="text-sm text-slate-700">{s.customer_name || '— بدون عميل —'}</p>
@@ -600,6 +617,25 @@ const PosReturnsDialog = ({ open, onClose, onCompleted }) => {
                       <span className="font-mono">{resultReceipt.invoice_no}</span></div>
                     <div className="flex justify-between"><span className="text-slate-500">نوع المرتجع:</span>
                       <span className="font-bold">{resultReceipt.return_type === 'credit' ? 'خصم من حساب العميل' : 'نقدي'}</span></div>
+                    {resultReceipt.walletMethod && (
+                      <div className="bg-violet-50 border-2 border-violet-200 rounded-lg p-3 mt-3 space-y-1.5">
+                        <div className="flex justify-between text-violet-900">
+                          <span>المبلغ المخصوم من محفظة {WALLET_LABELS[resultReceipt.walletMethod] || resultReceipt.walletMethod}:</span>
+                          <strong>{fmt(resultReceipt.walletDeducted)} ر.ي</strong>
+                        </div>
+                        <div className="flex justify-between text-violet-900">
+                          <span>صافي رصيد المحفظة بعد المرتجع:</span>
+                          <strong>{fmt(resultReceipt.walletBalanceAfter)} ر.ي</strong>
+                        </div>
+                        {resultReceipt.walletBalances && (
+                          <div className="grid grid-cols-3 gap-1 pt-1 border-t border-violet-200 text-xs">
+                            {Object.entries(resultReceipt.walletBalances).map(([key, value]) => (
+                              <span key={key} className="text-center text-violet-800">{WALLET_LABELS[key] || key}: {fmt(value)} ر.ي</span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <div className="bg-amber-50 border-2 border-amber-300 rounded-lg p-3 mt-3 text-center">
                       <p className="text-xs text-slate-600">قيمة المرتجع</p>
                       <p className="text-3xl font-extrabold text-amber-700" data-testid="receipt-total">{fmt(resultReceipt.total)} ر.ي</p>
@@ -632,6 +668,15 @@ const PosReturnsDialog = ({ open, onClose, onCompleted }) => {
                   </>
                 )}
               </div>
+              {resultReceipt.kind === 'exchange' && resultReceipt.walletMethod && (
+                <div className="bg-violet-50 border border-violet-200 rounded-lg p-3 text-sm text-violet-900">
+                  خصم محفظة {WALLET_LABELS[resultReceipt.walletMethod] || resultReceipt.walletMethod}: <strong>{fmt(resultReceipt.walletDeducted)} ر.ي</strong>
+                  <span className="block mt-1">الصافي بعد المرتجع: <strong>{fmt(resultReceipt.walletBalanceAfter)} ر.ي</strong></span>
+                </div>
+              )}
+              <p className={`text-center text-xs ${resultReceipt.telegram?.sent ? 'text-emerald-600' : 'text-amber-600'}`}>
+                {resultReceipt.telegram?.sent ? 'تم إرسال إشعار المرتجع إلى Telegram' : 'تم حفظ المرتجع، وتعذر إرسال إشعار Telegram حالياً'}
+              </p>
               <p className="text-center text-xs text-slate-400 mt-4">
                 {new Date().toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' })}
               </p>

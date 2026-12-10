@@ -15,6 +15,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime, timezone
 
+from utils.secrets import validate_production_secrets
+
+if os.environ.get("NODE_ENV", "").lower() == "production":
+    validate_production_secrets()
+
 from database import db, C, DB_BACKEND, USING_MOCK_MONGO, init_indexes
 from models import UserRole, new_id
 from utils.security import hash_password

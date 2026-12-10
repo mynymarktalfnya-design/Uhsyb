@@ -4,7 +4,7 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import {
-  Settings as SettingsIcon, Cloud, Shield, Bell, Database,
+  Settings as SettingsIcon, Cloud, Shield, Bell, Database, KeyRound,
   AlertTriangle, ShieldCheck, Power, Trash2, Loader2, Link2, RefreshCw,
   CheckCircle2,
   PackageCheck,
@@ -590,6 +590,89 @@ const DatabaseConnectionCard = () => {
   );
 };
 
+const SecretPolicyCard = () => {
+  const [status, setStatus] = useState(null);
+  const [checking, setChecking] = useState(false);
+  const labels = {
+    ADMIN_PASSWORD: 'كلمة مرور المدير',
+    JWT_SIGNING_KEY: 'مفتاح توقيع الجلسات',
+    DATABASE_URL: 'اتصال قاعدة البيانات',
+    TELEGRAM_BOT_TOKEN: 'رمز Telegram',
+    TELEGRAM_CHAT_ID: 'معرّف محادثة Telegram',
+    TELEGRAM_WEBHOOK_SECRET: 'سر Webhook',
+  };
+
+  const checkSecrets = async (showToast = false) => {
+    setChecking(true);
+    try {
+      const response = await api.get('/admin/system/security/secrets-status');
+      setStatus(response.data);
+      if (showToast) {
+        toast({
+          title: response.data.healthy ? 'الأسرار سليمة' : 'تحتاج مراجعة',
+          description: response.data.healthy
+            ? 'كل القيم المطلوبة محملة من إعدادات البيئة الآمنة.'
+            : 'توجد قيمة ناقصة أو افتراضية تحتاج إلى تحديث.',
+          variant: response.data.healthy ? 'default' : 'destructive',
+        });
+      }
+    } catch (e) {
+      setStatus({ healthy: false, items: [], error: e.response?.data?.detail || 'تعذر فحص الأسرار' });
+      if (showToast) toast({ title: 'فشل فحص الأمان', description: e.response?.data?.detail || 'تعذر فحص الأسرار', variant: 'destructive' });
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  useEffect(() => {
+    checkSecrets(false);
+  }, []);
+
+  const healthy = status?.healthy;
+  return (
+    <Card className={`border-2 ${healthy ? 'border-emerald-300 bg-emerald-50/40' : 'border-amber-300 bg-amber-50/50'}`} data-testid="secret-policy-card">
+      <CardContent className="p-6">
+        <div className="flex items-start gap-3">
+          <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${healthy ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+            <KeyRound className="w-6 h-6" />
+          </div>
+          <div className="flex-1">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-slate-900 text-lg">إدارة الأسرار</h3>
+                <p className="text-sm text-slate-600 mt-1">القيم محفوظة في إعدادات البيئة ولا يعرض النظام أي قيمة سرية داخل الواجهة.</p>
+              </div>
+              <span className={`shrink-0 px-2.5 py-1 text-xs font-semibold rounded-full ${healthy ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white'}`}>
+                {healthy ? 'سليمة' : 'تحتاج مراجعة'}
+              </span>
+            </div>
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {(status?.items || []).map((item) => (
+                <div key={item.name} className="flex items-center justify-between rounded-lg border border-slate-200 bg-white/80 px-3 py-2 text-sm">
+                  <span className="text-slate-600">{labels[item.name] || item.name}</span>
+                  <span className={item.configured && (item.format_valid !== false) ? 'font-semibold text-emerald-700' : 'font-semibold text-rose-700'}>
+                    {item.configured && (item.format_valid !== false) ? 'مهيأ' : 'ناقص/غير صالح'}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {status?.weak_defaults?.length > 0 && (
+              <p className="mt-3 text-sm text-rose-700">تم اكتشاف قيمة افتراضية. حدّثها من مدير الأسرار ثم أعد تشغيل الخدمة.</p>
+            )}
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button onClick={() => checkSecrets(true)} disabled={checking} className="bg-slate-800 hover:bg-slate-900 text-white" data-testid="refresh-secrets-status-btn">
+                {checking ? <Loader2 className="w-4 h-4 ml-2 animate-spin" /> : <RefreshCw className="w-4 h-4 ml-2" />}
+                {checking ? 'جاري الفحص...' : 'تحديث حالة الأسرار'}
+              </Button>
+            </div>
+            <p className="text-xs text-slate-500 mt-3">لتدوير أي سر: حدّثه من إعدادات البيئة الآمنة، ثم أعد تشغيل الخدمة واضغط «تحديث حالة الأسرار».</p>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+};
+
 const Settings = () => {
   const { user, can } = useAuth();
   const [mode, setMode] = useState('test');
@@ -652,6 +735,7 @@ const Settings = () => {
         <div className="space-y-4 mb-6">
           <h2 className="text-xl font-bold text-slate-900">إدارة النظام (المالك فقط)</h2>
           <SystemModeCard mode={mode} onChanged={setMode} />
+          <SecretPolicyCard />
           <DatabaseConnectionCard />
           <ActivateProductionCard mode={mode} onActivated={() => setMode('production')} />
           <ResetDemoDataCard />

@@ -12,6 +12,7 @@ from utils.deps import get_current_user, require_admin, require_manager
 from utils.security import hash_password, verify_password
 from utils.audit import log_action
 from utils.alert_settings import ALERT_SETTINGS_KEY, get_alert_settings
+from utils.secrets import get_secret_status
 
 router = APIRouter(prefix="/api", tags=["system"])
 
@@ -122,6 +123,13 @@ def database_status(db=Depends(get_db), _u=Depends(require_admin)):
             "status": "disconnected",
             "message": f"تعذر الاتصال بقاعدة البيانات: {str(exc)[:160]}",
         }
+
+
+@router.get("/admin/system/security/secrets-status")
+def secrets_status(_u=Depends(require_admin)):
+    """Return redacted secret-policy status; never expose secret values."""
+    production = os.environ.get("NODE_ENV", "").lower() == "production"
+    return get_secret_status(production=production)
 
 
 # ─── Admin: mode ───

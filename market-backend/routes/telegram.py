@@ -347,6 +347,72 @@ def send_message(text: str, chat_id: str | None = None, with_menu: bool = False)
     return _api("sendMessage", json=payload)
 
 
+def send_return_notification(return_data: dict) -> dict:
+    """Send a detailed final-sale-return notice and persist its delivery result."""
+    target = _chat_id()
+    if not target:
+        raise RuntimeError("TELEGRAM_CHAT_ID is not configured")
+
+    wallet_labels = {
+        "jaib": "جيب",
+        "fluusak": "فلوسك",
+        "hasib": "حاسب",
+    }
+    created_at = return_data.get("created_at")
+    when = (
+        created_at.astimezone(YEMEN_TZ).strftime("%Y-%m-%d %H:%M")
+        if isinstance(created_at, datetime) else "—"
+    )
+    item_lines = []
+    for item in return_data.get("items") or []:
+        item_lines.append(
+            f"• {item.get('product_name') or '—'} — "
+            f"الكمية: {item.get('quantity', 0):g} — "
+            f"القيمة: {_money(item.get('refund_amount', 0))} ر.ي"
+        )
+    items_text = "\n".join(item_lines) or "• لا توجد تفاصيل أصناف"
+    payment_method = str(return_data.get("payment_method") or "cash")
+    wallet_method = return_data.get("wallet_method")
+    wallet_deducted = float(return_data.get("wallet_deducted", 0) or 0)
+    if wallet_method:
+        wallet_text = (
+            f"المبلغ المخصوم من محفظة {wallet_labels.get(wallet_method, wallet_method)}: "
+            f"{_money(wallet_deducted)} ر.ي\n"
+            f"صافي رصيد المحفظة بعد المرتجع: "
+            f"{_money(return_data.get('wallet_balance_after', 0))} ر.ي"
+        )
+    else:
+        wallet_text = f"المبلغ المردود نقدًا: {_money(return_data.get('total', 0))} ر.ي"
+
+    text = (
+        "↩️ تم تسجيل مرتجع مبيعات\n\n"
+        f"رقم المرتجع: {return_data.get('return_no') or '—'}\n"
+        f"الفاتورة الأصلية: {return_data.get('invoice_no') or '—'}\n"
+        f"العميل: {return_data.get('customer_name') or 'عميل نقدي'}\n"
+        f"التاريخ: {when}\n"
+        f"طريقة الدفع الأصلية: {payment_method}\n"
+        f"إجمالي قيمة المرتجع: {_money(return_data.get('total', 0))} ر.ي\n"
+        f"{wallet_text}\n"
+        f"السبب: {return_data.get('reason') or 'غير محدد'}\n\n"
+        f"الأصناف المُرجعة:\n{items_text}"
+    )
+    try:
+        result = send_message(text, target, with_menu=False)
+        message_id = ((result.get("result") or {}).get("message_id") if isinstance(result, dict) else None)
+        _record_report_delivery(
+            kind="sale_return", period=str(return_data.get("return_no") or "return"),
+            report_format="text", chat_id=target, status="success",
+        )
+        logger.info("Telegram return notice sent: return_no=%s message_id=%s", return_data.get("return_no"), message_id or "—")
+        return {"sent": True, "message_id": message_id}
+    except Exception as exc:
+        _record_report_delivery(
+            kind="sale_return", period=str(return_data.get("return_no") or "return"),
+            report_format="text", chat_id=target, status="failed", error=exc,
+        )
+        raise
+
+
 def send_document(content: bytes, filename: str, caption: str, chat_id: str) -> dict:
     if not content or not content.startswith(b"%PDF"):
         raise RuntimeError(f"Generated report is not a valid PDF: {filename}")

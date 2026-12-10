@@ -59,7 +59,7 @@ def _next_return_no(db) -> str:
 def _enrich_return(db, r: dict) -> dict:
     """Add invoice_no, customer_name, items[], creator_name to a return doc."""
     sale = db[C.sales].find_one({"_id": r.get("sale_id")}, {
-        "invoice_no": 1, "customer_id": 1,
+        "invoice_no": 1, "customer_id": 1, "payment_method": 1,
     }) or {}
 
     customer_name = "عميل نقدي"
@@ -100,6 +100,15 @@ def _enrich_return(db, r: dict) -> dict:
             "refund_amount": i.get("total", 0),
         })
 
+    payment_method = r.get("payment_method") or sale.get("payment_method")
+    wallet_method = None
+    wallet_balances = None
+    if payment_method in {"jaib", "fluusak", "hasib"}:
+        wallet_method = payment_method
+        # Import lazily to avoid a router import cycle during application startup.
+        from routes.sales import _wallet_balances_today
+        wallet_balances = _wallet_balances_today(db)
+
     return {
         "id": r["_id"],
         "return_no": r.get("return_no"),
@@ -111,13 +120,28 @@ def _enrich_return(db, r: dict) -> dict:
         "reason": r.get("reason"),
         "rejection_reason": r.get("rejection_reason"),
         "return_type": r.get("return_type"),
-        "payment_method": r.get("payment_method") or sale.get("payment_method"),
+        "payment_method": payment_method,
+        "wallet_method": wallet_method,
+        "wallet_deducted": float(r.get("total", 0) or 0) if wallet_method else 0.0,
+        "wallet_balance_after": wallet_balances.get(wallet_method) if wallet_method and wallet_balances else None,
+        "wallet_balances": wallet_balances,
         "items": items,
         "creator_name": creator_name,
         "approver_name": approver_name,
         "created_at": r.get("created_at"),
         "approved_at": r.get("approved_at"),
     }
+
+
+def _notify_completed_return(db, return_id: str) -> dict:
+    """Send a best-effort detailed Telegram notice after accounting is committed."""
+    enriched = _enrich_return(db, db[C.sale_returns].find_one({"_id": return_id}) or {})
+    try:
+        from routes.telegram import send_return_notification
+        return send_return_notification(enriched)
+    except Exception as exc:
+        # A Telegram outage must never roll back a completed POS return.
+        return {"sent": False, "reason": str(exc)[:160]}
 
 
 def _already_returned_qty(db, sale_item_id: str) -> float:
@@ -317,6 +341,7 @@ def instant_return(
                after={"return_no": return_no, "total": str(subtotal)})
 
     result = _enrich_return(db, db[C.sale_returns].find_one({"_id": rid}))
+    result["telegram"] = _notify_completed_return(db, rid)
     return result
 
 
@@ -430,7 +455,9 @@ def approve_return(
 
     log_action(db, current["_id"], "sale_return_approved", "sale_returns", return_id)
 
-    return {"id": return_id, "status": "approved"}
+    result = _enrich_return(db, db[C.sale_returns].find_one({"_id": return_id}))
+    result["telegram"] = _notify_completed_return(db, return_id)
+    return result
 
 
 # ──────────────── POST /api/sales-returns/{id}/reject ────────────────
@@ -480,8 +507,6 @@ def search_sales_for_return(
 ):
     """Find completed sales by invoice_no or customer name/phone for the return UI."""
     filt: dict = {"deleted_at": None, "status": "completed"}
-    from datetime import timedelta
-    filt["created_at"] = {"$gte": datetime.now(timezone.utc) - timedelta(hours=RETURN_WINDOW_HOURS)}
 
     customer_ids: Optional[List[str]] = None
     if q:
@@ -526,6 +551,8 @@ def search_sales_for_return(
             "customer_name": cust.get("full_name") if cust else None,
             "customer_phone": cust.get("phone") if cust else None,
             "created_at": s.get("created_at"),
+            "return_window_open": is_return_window_open(s.get("created_at")),
+            "return_window_hours": RETURN_WINDOW_HOURS,
         })
     return out
 
