@@ -110,10 +110,11 @@ def main():
     env_has_db = bool(os.environ.get("NEON_DATABASE_URL") or os.environ.get("MONGO_URL"))
     if not os.environ.get("JWT_SECRET_KEY"):
         print("تحذير: JWT_SECRET_KEY غير مضبوط؛ لن تعمل جلسات الدخول الإنتاجية.")
+    api_command = [python, "-m", "uvicorn", "server:app", "--host", "127.0.0.1", "--port", str(API_PORT), "--workers", "1"]
     if not env_has_db:
         print("تحذير: لا يوجد رابط قاعدة بيانات. ستعمل الواجهة محلياً، وستبقى عمليات POS المشفرة في الطابور حتى إعداد القاعدة.")
     else:
-        start("api", [python, "-m", "uvicorn", "server:app", "--host", "127.0.0.1", "--port", str(API_PORT), "--workers", "1"], BACKEND)
+        start("api", api_command, BACKEND)
     os.environ["MMF_BACKEND_URL"] = f"http://127.0.0.1:{API_PORT}"
     os.environ["MMF_FRONTEND_PORT"] = str(UI_PORT)
     start("frontend", [python, str(ROOT / "scripts" / "local_production_server.py")], ROOT)
@@ -123,6 +124,9 @@ def main():
     while True:
         is_online = internet_available()
         healthy = api_healthy()
+        if env_has_db and is_online and "api" not in processes:
+            print("إعادة تشغيل API بعد عودة الاتصال أو توقف العملية...")
+            start("api", api_command, BACKEND)
         if (is_online, healthy) != previous_online:
             print(f"الحالة: الإنترنت={'متصل' if is_online else 'منقطع'}، API={'جاهز' if healthy else 'غير جاهز'}")
             previous_online = (is_online, healthy)
