@@ -33,31 +33,31 @@
 }
 
 :root {
-  --background: 0 0% 100%;
-  --foreground: 0 0% 3.9%;
+  --background: 220 33% 97%;
+  --foreground: 222 47% 11%;
   --card: 0 0% 100%;
   --card-foreground: 0 0% 3.9%;
   --popover: 0 0% 100%;
   --popover-foreground: 0 0% 3.9%;
-  --primary: 0 0% 9%;
-  --primary-foreground: 0 0% 98%;
-  --secondary: 0 0% 96.1%;
-  --secondary-foreground: 0 0% 9%;
-  --muted: 0 0% 96.1%;
-  --muted-foreground: 0 0% 45.1%;
-  --accent: 0 0% 96.1%;
-  --accent-foreground: 0 0% 9%;
+  --primary: 220 47% 20%;
+  --primary-foreground: 45 100% 97%;
+  --secondary: 43 96% 96%;
+  --secondary-foreground: 222 47% 11%;
+  --muted: 220 20% 94%;
+  --muted-foreground: 215 16% 47%;
+  --accent: 43 96% 94%;
+  --accent-foreground: 222 47% 11%;
   --destructive: 0 84.2% 60.2%;
   --destructive-foreground: 0 0% 98%;
-  --border: 0 0% 89.8%;
-  --input: 0 0% 89.8%;
-  --ring: 0 0% 3.9%;
-  --chart-1: 12 76% 61%;
-  --chart-2: 173 58% 39%;
-  --chart-3: 197 37% 24%;
-  --chart-4: 43 74% 66%;
-  --chart-5: 27 87% 67%;
-  --radius: 0.5rem;
+  --border: 220 18% 88%;
+  --input: 220 18% 84%;
+  --ring: 43 92% 50%;
+  --chart-1: 43 92% 50%;
+  --chart-2: 160 58% 39%;
+  --chart-3: 220 47% 20%;
+  --chart-4: 197 37% 44%;
+  --chart-5: 346 77% 50%;
+  --radius: 0.9rem;
 }
 
 .dark {
@@ -102,10 +102,88 @@ body {
   font-family: 'Tajawal', 'Cairo', 'Noto Sans Arabic', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: hsl(var(--background));
+  background:
+    radial-gradient(circle at 100% -10%, rgba(245, 158, 11, .09), transparent 28rem),
+    linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
   color: hsl(var(--foreground));
 }
 
 * {
   border-color: hsl(var(--border));
+}
+
+::selection { background: rgba(245, 158, 11, .28); color: #172033; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #eef2f7; }
+::-webkit-scrollbar-thumb { background: #c5cedb; border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: #aab7c8; }
+
+.app-shell {
+  background: transparent;
+}
+
+.app-shell main {
+  background:
+    radial-gradient(circle at 88% 0%, rgba(245, 158, 11, .06), transparent 22rem),
+    transparent;
+}
+
+.premium-sidebar {
+  background:
+    radial-gradient(circle at 15% 0%, rgba(245, 158, 11, .16), transparent 15rem),
+    linear-gradient(180deg, #111c33 0%, #0b1222 100%);
+  border-left: 1px solid rgba(255, 255, 255, .08);
+}
+
+.brand-mark {
+  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 52%, #d97706 100%);
+  box-shadow: 0 10px 22px rgba(245, 158, 11, .24);
+}
+
+.user-avatar {
+  background: linear-gradient(135deg, #334155 0%, #1e293b 100%);
+  border: 1px solid rgba(251, 191, 36, .35);
+}
+
+.premium-header {
+  background: rgba(255, 255, 255, .86);
+  border-bottom: 1px solid rgba(148, 163, 184, .22);
+  box-shadow: 0 4px 20px rgba(15, 23, 42, .04);
+  backdrop-filter: blur(16px);
+}
+
+.ui-card {
+  border-color: rgba(148, 163, 184, .22);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .055);
+  transition: box-shadow .2s ease, border-color .2s ease, transform .2s ease;
+}
+
+.ui-card:hover {
+  border-color: rgba(245, 158, 11, .22);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, .075);
+}
+
+.login-shell {
+  background:
+    radial-gradient(circle at 14% 8%, rgba(245, 158, 11, .22), transparent 22rem),
+    radial-gradient(circle at 88% 92%, rgba(30, 64, 175, .28), transparent 26rem),
+    linear-gradient(135deg, #172033 0%, #0b1222 55%, #030712 100%);
+}
+
+.login-card {
+  box-shadow: 0 28px 80px rgba(2, 6, 23, .38), 0 0 0 1px rgba(255, 255, 255, .08);
+}
+
+.app-shell main > div:not(.pos-modern) {
+  animation: page-enter .35s ease-out both;
+}
+
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell main > div:not(.pos-modern) { animation: none; }
 }

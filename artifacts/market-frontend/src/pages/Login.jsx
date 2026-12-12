@@ -51,19 +51,17 @@ const Login = () => {
 
   return (
     <div
-      className="min-h-screen flex items-center justify-center px-4"
+      className="login-shell min-h-screen flex items-center justify-center px-4"
       dir="rtl"
-      style={{ background: 'radial-gradient(circle at 20% 0%, #1e293b 0%, #0f172a 60%, #020617 100%)' }}
     >
       <div className="w-full max-w-md">
         <div className="flex justify-center mb-8">
-          <div className="w-20 h-20 rounded-3xl flex items-center justify-center shadow-2xl"
-               style={{ background: 'linear-gradient(135deg, #f59e0b, #d97706)' }}>
-            <Store className="w-10 h-10 text-white" />
+          <div className="brand-mark w-20 h-20 rounded-[28px] flex items-center justify-center shadow-2xl">
+            <Store className="w-10 h-10 text-slate-950" />
           </div>
         </div>
 
-        <div className="bg-white/95 backdrop-blur-xl rounded-3xl shadow-2xl p-8 border border-white/20">
+        <div className="login-card bg-white/95 backdrop-blur-xl rounded-[28px] shadow-2xl p-8 border border-white/30">
           <div className="text-center mb-8">
             <h1 className="text-3xl font-bold text-slate-900 mb-1" data-testid="login-store-name">{storeName}</h1>
             <p className="text-slate-500 text-sm">نظام إدارة شامل للمبيعات والمخزون والمحاسبة</p>
