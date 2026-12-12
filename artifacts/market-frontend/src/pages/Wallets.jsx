@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { lazy, Suspense, useEffect, useState, useCallback } from 'react';
 import {
   Banknote, Smartphone, Wallet, CreditCard, Building2, ArrowLeftRight,
   Clock, PieChart as PieIcon, TrendingUp, RefreshCw, Calendar, Filter,
@@ -8,11 +8,14 @@ import { Card, CardContent } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Badge } from '../components/ui/badge';
-import {
-  PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer,
-  BarChart, Bar, XAxis, YAxis, CartesianGrid,
-} from 'recharts';
 import api from '../lib/api';
+const WalletCharts = lazy(() => import('../components/charts/WalletCharts'));
+
+const ChartLoading = () => (
+  <div className="h-[240px] flex items-center justify-center text-sm text-slate-400">
+    جاري تحميل الرسم...
+  </div>
+);
 
 const fmt = (n) =>
   new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(Number(n) || 0);
@@ -201,20 +204,9 @@ export default function Wallets() {
               <h3 className="font-bold text-slate-800 mb-4 flex items-center gap-2">
                 <PieIcon className="w-5 h-5 text-purple-600" /> توزيع طرق الدفع (نسبي)
               </h3>
-              <ResponsiveContainer width="100%" height={240}>
-                <PieChart>
-                  <Pie data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%"
-                    outerRadius={85} innerRadius={40} paddingAngle={3}
-                    label={({ name, pct }) => `${name} ${pct}%`}
-                    labelLine={false}>
-                    {pieData.map((_, i) => (
-                      <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(v) => `${fmt(v)} ر.ي`} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                </PieChart>
-              </ResponsiveContainer>
+              <Suspense fallback={<ChartLoading />}>
+                <WalletCharts type="pie" pieData={pieData} colors={PIE_COLORS} fmt={fmt} methodMeta={methodMeta} stats={stats} />
+              </Suspense>
             </CardContent>
           </Card>
 
@@ -224,26 +216,9 @@ export default function Wallets() {
               <h3 className="font-bold text-slate-800 mb-4 flex items-center gap-2">
                 <TrendingUp className="w-5 h-5 text-blue-600" /> المبالغ حسب طريقة الدفع
               </h3>
-              <ResponsiveContainer width="100%" height={240}>
-                <BarChart
-                  data={stats.items.map((it) => ({
-                    name: methodMeta(it.method).label,
-                    total: it.net_total,
-                    count: it.count,
-                  }))}
-                  margin={{ top: 5, right: 10, left: 0, bottom: 20 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                  <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-15} textAnchor="end" />
-                  <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `${(v / 1000).toFixed(0)}K`} />
-                  <Tooltip formatter={(v) => `${fmt(v)} ر.ي`} />
-                  <Bar dataKey="total" name="الصافي الحقيقي" radius={[6, 6, 0, 0]}>
-                    {stats.items.map((it, i) => (
-                      <Cell key={i} fill={methodMeta(it.method).color} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              <Suspense fallback={<ChartLoading />}>
+                <WalletCharts type="bar" pieData={pieData} colors={PIE_COLORS} fmt={fmt} methodMeta={methodMeta} stats={stats} />
+              </Suspense>
             </CardContent>
           </Card>
         </div>

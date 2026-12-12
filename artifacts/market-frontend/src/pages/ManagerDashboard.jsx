@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   TrendingUp, DollarSign, Users, Truck, Wallet, Package,
@@ -10,14 +10,16 @@ import { Card, CardContent } from '../components/ui/card';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog';
-import {
-  LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
-  AreaChart, Area,
-} from 'recharts';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { toast } from '../hooks/use-toast';
+const ManagerCharts = lazy(() => import('../components/charts/ManagerCharts'));
+
+const ChartLoading = ({ height = 140 }) => (
+  <div className="flex items-center justify-center text-sm text-slate-400" style={{ height }}>
+    جاري تحميل الرسم...
+  </div>
+);
 
 const formatNum = (n) => new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 }).format(n ?? 0);
 const formatMoney = (n) => `${formatNum(n)} ر.ي`;
@@ -26,7 +28,6 @@ const PAYMENT_LABELS = {
   cash: 'نقداً', jaib: 'جيب', fluusak: 'فلوسك', hasib: 'حاسب',
   banki: 'بنكي', bank_transfer: 'تحويل', credit: 'آجل',
 };
-const PIE_COLORS = ['#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899', '#06b6d4', '#ef4444'];
 
 export default function ManagerDashboard() {
   const { user } = useAuth();
@@ -326,18 +327,9 @@ export default function ManagerDashboard() {
               </div>
             </div>
             {data.expenses.categories.length > 0 && (
-              <ResponsiveContainer width="100%" height={140}>
-                <PieChart>
-                  <Pie data={data.expenses.categories} dataKey="total" nameKey="category" cx="50%" cy="50%"
-                       outerRadius={55} innerRadius={28} paddingAngle={2}>
-                    {data.expenses.categories.map((_, i) => (
-                      <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(v) => formatMoney(v)} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                </PieChart>
-              </ResponsiveContainer>
+              <Suspense fallback={<ChartLoading />}>
+                <ManagerCharts variant="expenses" data={data} formatMoney={formatMoney} />
+              </Suspense>
             )}
           </CardContent>
         </Card>
@@ -349,33 +341,9 @@ export default function ManagerDashboard() {
           <h3 className="font-bold text-slate-800 mb-4 flex items-center gap-2">
             <TrendingUp className="w-5 h-5 text-amber-600" /> الأداء المالي - آخر 30 يوم
           </h3>
-          <ResponsiveContainer width="100%" height={280}>
-            <AreaChart data={data.chart_30d} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
-              <defs>
-                <linearGradient id="gSales" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#10b981" stopOpacity={0.8} />
-                  <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
-                </linearGradient>
-                <linearGradient id="gExp" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#ef4444" stopOpacity={0.8} />
-                  <stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
-                </linearGradient>
-                <linearGradient id="gProfit" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.8} />
-                  <stop offset="95%" stopColor="#f59e0b" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-              <XAxis dataKey="date" tick={{ fontSize: 10 }} tickFormatter={(d) => d.slice(5)} />
-              <YAxis tick={{ fontSize: 11 }} />
-              <Tooltip formatter={(v) => formatMoney(v)} labelFormatter={(d) => new Date(d).toLocaleDateString('ar-EG')} />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Area type="monotone" dataKey="sales" name="إجمالي المبيعات" stroke="#10b981" fill="url(#gSales)" />
-              <Area type="monotone" dataKey="returns" name="المرتجعات" stroke="#ef4444" fill="none" strokeDasharray="5 3" />
-              <Area type="monotone" dataKey="net_sales" name="صافي المبيعات" stroke="#22c55e" fill="url(#gProfit)" strokeWidth={2} />
-              <Area type="monotone" dataKey="expenses" name="المصروفات" stroke="#f43f5e" fill="url(#gExp)" />
-            </AreaChart>
-          </ResponsiveContainer>
+          <Suspense fallback={<ChartLoading height={280} />}>
+            <ManagerCharts variant="financial" data={data} formatMoney={formatMoney} />
+          </Suspense>
         </CardContent>
       </Card>
 
@@ -458,16 +426,9 @@ export default function ManagerDashboard() {
             <h3 className="font-bold text-slate-800 mb-4 flex items-center gap-2">
               <Banknote className="w-5 h-5 text-blue-600" /> توزيع طرق الدفع (30 يوم)
             </h3>
-            <ResponsiveContainer width="100%" height={250}>
-              <BarChart data={data.payment_methods.map(p => ({ ...p, label: PAYMENT_LABELS[p.method] || p.method }))}
-                        margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip formatter={(v) => formatMoney(v)} />
-                <Bar dataKey="total" fill="#3b82f6" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            <Suspense fallback={<ChartLoading height={250} />}>
+              <ManagerCharts variant="payments" data={data} formatMoney={formatMoney} />
+            </Suspense>
           </CardContent>
         </Card>
 
