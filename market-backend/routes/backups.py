@@ -1,9 +1,11 @@
-"""Backup management — automated APScheduler + manual trigger + Google Drive stub."""
+"""Backup management — automated local backups with Google Drive mirroring."""
 import gzip
 import json
 import os
 import logging
 import re
+import tempfile
+import requests
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -43,6 +45,7 @@ DEFAULT_SETTINGS: dict = {
 _scheduler: Optional[BackgroundScheduler] = None
 _last_auto_backup: Optional[str] = None
 _last_auto_error: Optional[str] = None
+_drive_status: dict[str, dict] = {}
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -59,6 +62,76 @@ def _load_settings() -> dict:
 def _save_settings(settings: dict):
     SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
     SETTINGS_FILE.write_text(json.dumps(settings, ensure_ascii=False, indent=2))
+
+
+def _upload_to_google_drive(filepath: Path) -> dict:
+    """Upload one backup with the runtime token; never persist the token."""
+    token = os.environ.get("GOOGLE_DRIVE_TOKEN", "").strip()
+    if not token:
+        return {"status": "not_configured", "detail": "GOOGLE_DRIVE_TOKEN غير مهيأ"}
+    metadata = {"name": filepath.name, "mimeType": "application/gzip"}
+    folder_id = os.environ.get("GOOGLE_DRIVE_FOLDER_ID", "").strip()
+    if folder_id:
+        metadata["parents"] = [folder_id]
+    try:
+        with filepath.open("rb") as fh:
+            response = requests.post(
+                "https://www.googleapis.com/upload/drive/v3/files",
+                params={"uploadType": "multipart", "fields": "id,name,webViewLink"},
+                headers={"Authorization": f"Bearer {token}"},
+                files={
+                    "metadata": (None, json.dumps(metadata), "application/json; charset=UTF-8"),
+                    "file": (filepath.name, fh, "application/gzip"),
+                },
+                timeout=90,
+            )
+        if response.status_code not in (200, 201):
+            detail = response.text[:240].replace(token, "[redacted]")
+            raise RuntimeError(f"Google Drive HTTP {response.status_code}: {detail}")
+        result = response.json()
+        return {"status": "uploaded", "id": result.get("id"), "link": result.get("webViewLink")}
+    except Exception as exc:
+        logger.warning("Google Drive upload failed for %s: %s", filepath.name, exc)
+        return {"status": "failed", "detail": str(exc)[:240]}
+
+
+def _mirror_backup_to_drive(filepath: Path):
+    result = _upload_to_google_drive(filepath)
+    _drive_status[filepath.name] = {**result, "updated_at": datetime.now(timezone.utc).isoformat()}
+    return result
+
+
+def _drive_headers() -> dict[str, str]:
+    token = os.environ.get("GOOGLE_DRIVE_TOKEN", "").strip()
+    if not token:
+        raise HTTPException(503, "تكامل Google Drive غير مهيأ في بيئة التشغيل")
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _download_drive_backup(file_id: str) -> tuple[Path, dict]:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{10,}", file_id):
+        raise HTTPException(400, "معرّف ملف Google Drive غير صحيح")
+    try:
+        response = requests.get(
+            "https://www.googleapis.com/drive/v3/files/" + file_id,
+            params={"alt": "media"}, headers=_drive_headers(), stream=True, timeout=90,
+        )
+        if response.status_code != 200:
+            raise HTTPException(502, f"تعذر تنزيل النسخة من Google Drive (HTTP {response.status_code})")
+        tmp = tempfile.NamedTemporaryFile(prefix="market-drive-", suffix=".json.gz", delete=False)
+        with tmp as fh:
+            for chunk in response.iter_content(chunk_size=1024 * 1024):
+                if chunk:
+                    fh.write(chunk)
+        path = Path(tmp.name)
+        if not path.stat().st_size:
+            path.unlink(missing_ok=True)
+            raise HTTPException(400, "النسخة الموجودة في Google Drive فارغة")
+        return path, {"id": file_id}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, f"تعذر الاتصال بـ Google Drive: {str(exc)[:180]}")
 
 
 def _human(n: float) -> str:
@@ -228,6 +301,8 @@ def _do_backup(db, trigger: str = "manual") -> Path:
 
     logger.info("Backup created: %s (%.1f KB)", filepath.name,
                 filepath.stat().st_size / 1024)
+    if cfg.get("drive_enabled", False):
+        _mirror_backup_to_drive(filepath)
     return filepath
 
 
@@ -418,6 +493,28 @@ def get_status(_u=Depends(require_admin)):
     }
 
 
+@router.get("/drive")
+def list_drive_backups(_u=Depends(require_admin)):
+    """List gzip backups in Drive so an admin can choose a source safely."""
+    try:
+        response = requests.get(
+            "https://www.googleapis.com/drive/v3/files",
+            params={
+                "q": "trashed = false and mimeType = 'application/gzip'",
+                "pageSize": 100,
+                "orderBy": "createdTime desc",
+                "fields": "files(id,name,size,createdTime,webViewLink)",
+            }, headers=_drive_headers(), timeout=30,
+        )
+        if response.status_code != 200:
+            raise HTTPException(502, f"تعذر قراءة نسخ Google Drive (HTTP {response.status_code})")
+        return response.json().get("files", [])
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, f"تعذر قراءة Google Drive: {str(exc)[:180]}")
+
+
 @router.get("")
 def list_backups(_u=Depends(require_admin)):
     result = []
@@ -429,7 +526,9 @@ def list_backups(_u=Depends(require_admin)):
             "size_human": _human(f.stat().st_size),
             "created_at": datetime.fromtimestamp(f.stat().st_mtime, tz=timezone.utc).isoformat(),
             "trigger": _infer_trigger(f.name),
-            "drive_status": "not_configured",
+            "drive_status": _drive_status.get(f.name, {}).get("status", "pending"),
+            "drive_file_id": _drive_status.get(f.name, {}).get("id"),
+            "drive_link": _drive_status.get(f.name, {}).get("link"),
             **summary,
         })
     return result
@@ -462,8 +561,9 @@ def run_now(request: Request, db=Depends(get_db), current=Depends(require_admin)
         sh  = _human(fp.stat().st_size)
         log_action(db, current["_id"], "backup_run", "system", None,
                    after={"file": fp.name, "size": sh}, request=request)
+        drive = _drive_status.get(fp.name, {"status": "disabled"})
         return {"detail": f"✅ النسخة الاحتياطية تمت بنجاح — {sh}",
-                "file": fp.name, "size": sh}
+                "file": fp.name, "size": sh, "drive": drive}
     except Exception as exc:
         log_action(db, current["_id"], "backup_failed", "system", None,
                    after={"error": str(exc)[:400]}, request=request)
@@ -498,6 +598,43 @@ def delete_backup(filename: str, request: Request,
 class RestorePayload(BaseModel):
     confirm: str          = Field(..., description="must equal 'RESTORE_DATABASE'")
     current_password: str = Field(..., min_length=1)
+
+
+@router.post("/restore-drive/{file_id}")
+def restore_drive(file_id: str, payload: RestorePayload,
+                  request: Request, db=Depends(get_db), current=Depends(require_admin)):
+    """Restore a Drive backup by replacement, never by merging or appending."""
+    if payload.confirm != "RESTORE_DATABASE":
+        raise HTTPException(400, "عبارة التأكيد غير صحيحة")
+    if not verify_password(payload.current_password, current["password_hash"]):
+        raise HTTPException(401, "كلمة المرور غير صحيحة")
+    drive_path = None
+    safety_name = "FAILED"
+    try:
+        drive_path, _meta = _download_drive_backup(file_id)
+        summary = _backup_summary(drive_path)
+        if summary.get("is_empty"):
+            raise HTTPException(409, "نسخة Google Drive فارغة أو لا تحتوي بيانات المتجر")
+        with gzip.open(str(drive_path), "rt", encoding="utf-8") as fh:
+            backup = json.load(fh)
+        safety_name = _do_backup(db, trigger="safety").name
+        restored, documents_restored, failures = _restore_collections(db, backup.get("data", {}))
+        if failures:
+            raise HTTPException(500, "تعذّرت استعادة بعض مجموعات البيانات: " + ", ".join(failures))
+        log_action(db, current["_id"], "restore_drive_success", "system", None,
+                   after={"drive_file_id": file_id, "safety_backup": safety_name,
+                          "collections_restored": restored, "documents_restored": documents_restored},
+                   request=request)
+        return {"detail": "✅ تمت استعادة نسخة Google Drive بالاستبدال دون تكرار السجلات",
+                "source_drive_file_id": file_id, "collections_restored": restored,
+                "documents_restored": documents_restored, "safety_backup_created": safety_name}
+    except HTTPException:
+        raise
+    except (OSError, gzip.BadGzipFile, json.JSONDecodeError, ValueError) as exc:
+        raise HTTPException(400, f"نسخة Google Drive غير صالحة: {str(exc)[:180]}")
+    finally:
+        if drive_path:
+            drive_path.unlink(missing_ok=True)
 
 
 @router.post("/restore/{filename}")

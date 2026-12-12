@@ -67,6 +67,9 @@ export default function Backups() {
   const [restorePw,      setRestorePw]      = useState('');
   const [restoreConfirm, setRestoreConfirm] = useState('');
   const [restoreBusy,    setRestoreBusy]    = useState(false);
+  const [driveBackups,   setDriveBackups]   = useState([]);
+  const [driveLoading,   setDriveLoading]   = useState(false);
+  const [driveRestoreOf, setDriveRestoreOf] = useState(null);
   const [inspectOf,      setInspectOf]      = useState(null);
   const [inspectData,    setInspectData]    = useState(null);
   const [inspectBusy,    setInspectBusy]    = useState(false);
@@ -172,6 +175,36 @@ export default function Backups() {
       }, 2000);
     } catch (e) {
       toast({ title: 'فشل الاستعادة', description: formatApiError(e), variant: 'destructive' });
+    }
+    setRestoreBusy(false);
+  };
+
+  const loadDriveBackups = async () => {
+    setDriveLoading(true);
+    try {
+      const { data } = await api.get('/admin/backups/drive');
+      setDriveBackups(data || []);
+      toast({ title: `✅ تم العثور على ${(data || []).length} نسخة في Google Drive` });
+    } catch (e) {
+      toast({ title: 'تعذر قراءة نسخ Google Drive', description: formatApiError(e), variant: 'destructive' });
+    }
+    setDriveLoading(false);
+  };
+
+  const runDriveRestore = async () => {
+    if (!driveRestoreOf || restoreConfirm !== 'RESTORE_DATABASE') {
+      toast({ title: 'اكتب RESTORE_DATABASE للتأكيد', variant: 'destructive' }); return;
+    }
+    setRestoreBusy(true);
+    try {
+      const { data } = await api.post(`/admin/backups/restore-drive/${driveRestoreOf.id}`, {
+        confirm: restoreConfirm, current_password: restorePw,
+      });
+      toast({ title: '✅ تمت استعادة نسخة Google Drive', description: `نسخة الأمان: ${data.safety_backup_created}` });
+      setDriveRestoreOf(null); setRestorePw(''); setRestoreConfirm('');
+      setTimeout(() => { localStorage.removeItem('mm_token'); localStorage.removeItem('mm_user'); window.location.href = '/'; }, 2000);
+    } catch (e) {
+      toast({ title: 'فشل استرجاع Google Drive', description: formatApiError(e), variant: 'destructive' });
     }
     setRestoreBusy(false);
   };
@@ -338,14 +371,68 @@ export default function Backups() {
             <Cloud className="w-5 h-5 text-slate-400" />
           </div>
           <div className="flex-1 min-w-0">
-            <p className="font-bold text-slate-700">Google Drive — غير مربوط</p>
+            <p className={`font-bold ${status?.drive_enabled ? 'text-emerald-700' : 'text-slate-700'}`}>
+              Google Drive — {status?.drive_enabled ? 'مفعّل' : 'غير مفعّل'}
+            </p>
             <p className="text-sm text-slate-500 mt-0.5">
-              لتفعيل الرفع التلقائي إلى Google Drive، يرجى تفعيل التكامل من لوحة Replit ثم ضبط الإعدادات.
+              {status?.drive_enabled
+                ? 'يتم رفع النسخ الجديدة تلقائياً إلى Google Drive باستخدام التكامل الرسمي الآمن.'
+                : 'فعّل الرفع التلقائي من إعدادات النسخ الاحتياطي.'}
             </p>
           </div>
-          <Badge className="bg-slate-100 text-slate-500 border border-slate-300 flex-shrink-0">قريباً</Badge>
+          <Badge className={`${status?.drive_enabled ? 'bg-emerald-100 text-emerald-700 border-emerald-300' : 'bg-slate-100 text-slate-500 border-slate-300'} flex-shrink-0`}>
+            {status?.drive_enabled ? 'متصل' : 'متوقف'}
+          </Badge>
         </CardContent>
       </Card>
+
+      {status?.drive_enabled && (
+        <Card className="border-2 border-emerald-200 bg-emerald-50/40">
+          <CardContent className="p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-emerald-900">نسخ Google Drive</h3>
+                <p className="text-xs text-emerald-700 mt-1">الاسترجاع يستبدل البيانات بعد إنشاء نسخة أمان، ولا يدمج السجلات أو يكررها.</p>
+              </div>
+              <Button variant="outline" onClick={loadDriveBackups} disabled={driveLoading} className="border-emerald-300 text-emerald-800">
+                {driveLoading ? <Loader2 className="w-4 h-4 ml-1 animate-spin" /> : <Cloud className="w-4 h-4 ml-1" />}
+                عرض النسخ
+              </Button>
+            </div>
+            {driveBackups.length > 0 && (
+              <div className="space-y-2">
+                {driveBackups.map((file) => (
+                  <div key={file.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-white p-3">
+                    <div className="min-w-0">
+                      <p className="font-mono text-xs text-slate-700 truncate">{file.name}</p>
+                      <p className="text-[11px] text-slate-500">{file.createdTime ? fmtDate(file.createdTime) : '—'}{file.size ? ` • ${(Number(file.size) / 1024).toFixed(1)} KB` : ''}</p>
+                    </div>
+                    <Button size="sm" variant="outline" onClick={() => setDriveRestoreOf(file)} className="border-rose-300 text-rose-700">استرجاع هذه النسخة</Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {driveRestoreOf && (
+        <Card className="border-2 border-rose-300 bg-rose-50/60">
+          <CardContent className="p-5 space-y-3">
+            <p className="font-bold text-rose-900">تأكيد استرجاع نسخة Google Drive</p>
+            <p className="text-sm text-rose-800">سيتم إنشاء نسخة أمان ثم استبدال قاعدة البيانات بالكامل دون دمج أو تكرار. اكتب العبارة وأدخل كلمة مرور المدير.</p>
+            <code className="block bg-white rounded border border-rose-200 p-2 text-center text-rose-700">RESTORE_DATABASE</code>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <Input value={restoreConfirm} onChange={(e) => setRestoreConfirm(e.target.value)} placeholder="RESTORE_DATABASE" dir="ltr" className="font-mono" />
+              <Input type="password" value={restorePw} onChange={(e) => setRestorePw(e.target.value)} placeholder="كلمة مرور المدير" dir="ltr" />
+            </div>
+            <div className="flex gap-2">
+              <Button variant="destructive" onClick={runDriveRestore} disabled={restoreBusy}>{restoreBusy ? 'جارٍ الاسترجاع…' : 'استرجاع واستبدال الآن'}</Button>
+              <Button variant="outline" onClick={() => { setDriveRestoreOf(null); setRestorePw(''); setRestoreConfirm(''); }} disabled={restoreBusy}>إلغاء</Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* ── Settings panel ── */}
       {showSettings && settings && (
