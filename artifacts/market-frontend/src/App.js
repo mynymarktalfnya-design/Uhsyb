@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { lazy, Suspense } from 'react';
 import './App.css';
 import './print.css';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
@@ -8,29 +8,29 @@ import { Toaster } from './components/ui/toaster';
 // Pages
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
-import SalesDaily from './pages/SalesDaily';
-import Sales from './pages/Sales';
-import Products from './pages/Products';
-import Customers from './pages/Customers';
-import CustomerDetail from './pages/CustomerDetail';
-import Expenses from './pages/Expenses';
 import POS from './pages/POS';
-import Employees from './pages/Employees';
-import Reports from './pages/Reports';
-import Settings from './pages/Settings';
-import Purchases from './pages/Purchases';
-import SupplierDetail from './pages/SupplierDetail';
-import SupplierSummaryStatement from './pages/SupplierSummaryStatement';
-import Approvals from './pages/Approvals';
-import Returns from './pages/Returns';
-import ManagerDashboard from './pages/ManagerDashboard';
-import AuditLogs from './pages/AuditLogs';
-import DayClose from './pages/DayClose';
-import Backups from './pages/Backups';
-import StockAlerts from './pages/StockAlerts';
-import Wallets from './pages/Wallets';
-import InventoryAudits from './pages/InventoryAudits';
-import TelegramReportLogs from './pages/TelegramReportLogs';
+const SalesDaily = lazy(() => import('./pages/SalesDaily'));
+const Sales = lazy(() => import('./pages/Sales'));
+const Products = lazy(() => import('./pages/Products'));
+const Customers = lazy(() => import('./pages/Customers'));
+const CustomerDetail = lazy(() => import('./pages/CustomerDetail'));
+const Expenses = lazy(() => import('./pages/Expenses'));
+const Employees = lazy(() => import('./pages/Employees'));
+const Reports = lazy(() => import('./pages/Reports'));
+const Settings = lazy(() => import('./pages/Settings'));
+const Purchases = lazy(() => import('./pages/Purchases'));
+const SupplierDetail = lazy(() => import('./pages/SupplierDetail'));
+const SupplierSummaryStatement = lazy(() => import('./pages/SupplierSummaryStatement'));
+const Approvals = lazy(() => import('./pages/Approvals'));
+const Returns = lazy(() => import('./pages/Returns'));
+const ManagerDashboard = lazy(() => import('./pages/ManagerDashboard'));
+const AuditLogs = lazy(() => import('./pages/AuditLogs'));
+const DayClose = lazy(() => import('./pages/DayClose'));
+const Backups = lazy(() => import('./pages/Backups'));
+const StockAlerts = lazy(() => import('./pages/StockAlerts'));
+const Wallets = lazy(() => import('./pages/Wallets'));
+const InventoryAudits = lazy(() => import('./pages/InventoryAudits'));
+const TelegramReportLogs = lazy(() => import('./pages/TelegramReportLogs'));
 
 // Layout
 import Sidebar from './components/layout/Sidebar';
@@ -84,12 +84,19 @@ const DashboardLayout = ({ children }) => {
   );
 };
 
+const PageLoading = () => (
+  <div className="min-h-[240px] flex items-center justify-center">
+    <div className="text-lg text-gray-600">جاري تحميل الصفحة...</div>
+  </div>
+);
+
 function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<Login />} />
+        <Suspense fallback={<PageLoading />}>
+          <Routes>
+            <Route path="/login" element={<Login />} />
           
           <Route
             path="/dashboard"
@@ -302,7 +309,8 @@ function App() {
           
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
+          </Routes>
+        </Suspense>
         <Toaster />
       </BrowserRouter>
     </AuthProvider>

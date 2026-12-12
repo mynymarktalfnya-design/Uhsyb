@@ -11,11 +11,28 @@
  *  - Brand header (logo + store name) + footer with generation timestamp
  *  - QR codes for verification
  */
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
-import QRCode from 'qrcode';
 import { STORE } from '../config/store';
 import { formatPurchaseQuantity } from './statementUtils';
+import { toast } from '../hooks/use-toast';
+
+let pdfDependenciesPromise;
+let qrCodePromise;
+
+function loadPdfDependencies() {
+  pdfDependenciesPromise ??= Promise.all([
+    import('jspdf'),
+    import('html2canvas'),
+  ]).then(([jspdf, html2canvas]) => ({
+    jsPDF: jspdf.default,
+    html2canvas: html2canvas.default,
+  }));
+  return pdfDependenciesPromise;
+}
+
+function loadQRCode() {
+  qrCodePromise ??= import('qrcode').then((module) => module.default);
+  return qrCodePromise;
+}
 
 // ====================== BRAND ======================
 const BRAND = {
@@ -71,6 +88,7 @@ const arabicDate = (d) => {
 
 async function qrDataUrl(text, size = 100) {
   try {
+    const QRCode = await loadQRCode();
     return await QRCode.toDataURL(String(text || '—'), {
       width: size, margin: 1, errorCorrectionLevel: 'M',
       color: { dark: '#0f172a', light: '#ffffff' },
@@ -181,6 +199,7 @@ function mountOffscreen(html, widthMm = 210) {
 }
 
 async function htmlToPdfDownload(el, filename, opts = {}) {
+  const { jsPDF, html2canvas } = await loadPdfDependencies();
   const orientation = opts.orientation || 'p';
   const format = opts.format || 'a4';  // a4 | [width_mm, height_mm]
 
@@ -365,11 +384,7 @@ export async function exportVoucherPDF(opts) {
     const v = validateInvoice({ items, total, paid, remaining });
     if (!v.ok) {
       const msg = 'تعذّر إنشاء PDF — بيانات غير متطابقة:\n• ' + v.errors.join('\n• ');
-      // toast if available
-      try {
-        const { toast } = await import('../hooks/use-toast');
-        toast.toast({ title: 'فشل التحقق', description: msg, variant: 'destructive' });
-      } catch (err) { console.warn('Toast import failed:', err); }
+      toast({ title: 'فشل التحقق', description: msg, variant: 'destructive' });
       throw new Error(msg);
     }
   }
@@ -495,10 +510,7 @@ export async function exportStatementPDF(opts) {
     const v = validateStatement({ entries, opening, closing });
     if (!v.ok) {
       const msg = 'تعذّر إنشاء PDF — الكشف يحتوي تناقضات:\n• ' + v.errors.join('\n• ');
-      try {
-        const { toast } = await import('../hooks/use-toast');
-        toast.toast({ title: 'فشل التحقق', description: msg, variant: 'destructive' });
-      } catch (err) { console.warn('Toast import failed:', err); }
+      toast({ title: 'فشل التحقق', description: msg, variant: 'destructive' });
       throw new Error(msg);
     }
   }
@@ -828,6 +840,7 @@ export async function exportDailyReportPDF(opts) {
  *   - customerName, cashierName, notes
  */
 export async function exportThermalReceiptPDF(opts) {
+  const { jsPDF, html2canvas } = await loadPdfDependencies();
   const widthMm = opts.widthMm === 58 ? 58 : 80;
   const accent = opts.accent || BRAND.primary;
   const items = opts.items || [];
