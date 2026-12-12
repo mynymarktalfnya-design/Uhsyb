@@ -28,6 +28,21 @@ UI_PORT = os.environ.get("MMF_FRONTEND_PORT", "5173")
 processes: dict[str, tuple[subprocess.Popen, object]] = {}
 
 
+def load_local_env() -> None:
+    """Load a private, untracked Windows env file without printing its values."""
+    path = Path(os.environ.get("MMF_LOCAL_ENV", str(ROOT / "windows" / "local.env")))
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key, value = key.strip(), value.strip()
+        if key and key.isidentifier():
+            os.environ.setdefault(key, value)
+
+
 def log_path(name: str):
     return (LOGS / f"{name}.log").open("a", encoding="utf-8", buffering=1)
 
@@ -102,6 +117,7 @@ def stop_all(*_):
 
 
 def main():
+    load_local_env()
     if not (STATIC / "index.html").is_file():
         raise SystemExit(f"Production frontend is missing: {STATIC / 'index.html'}")
     signal.signal(signal.SIGINT, stop_all)
