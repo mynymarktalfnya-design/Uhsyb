@@ -4,7 +4,7 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import {
-  Settings as SettingsIcon, Cloud, Shield, Bell, Database, KeyRound,
+  Settings as SettingsIcon, Cloud, Shield, Bell, Database, KeyRound, LogOut,
   AlertTriangle, ShieldCheck, Power, Trash2, Loader2, Link2, RefreshCw,
   CheckCircle2,
   PackageCheck,
@@ -674,7 +674,7 @@ const SecretPolicyCard = () => {
 };
 
 const Settings = () => {
-  const { user, can } = useAuth();
+  const { user, can, logout } = useAuth();
   const [mode, setMode] = useState('test');
   const [loadingMode, setLoadingMode] = useState(true);
   const isAdmin = user?.role === 'admin';
@@ -723,6 +723,36 @@ const Settings = () => {
             <div>
               <p className="text-slate-500 mb-1">الدور</p>
               <p className="font-medium">{user?.role}</p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="mb-6 border-rose-200 bg-rose-50/30" data-testid="session-security-card">
+        <CardContent className="p-6">
+          <div className="flex items-start gap-3">
+            <div className="w-12 h-12 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
+              <LogOut className="w-6 h-6" />
+            </div>
+            <div className="flex-1">
+              <h2 className="text-lg font-bold text-slate-900">جلسات الدخول</h2>
+              <p className="text-sm text-slate-600 mt-1">إلغاء جميع الجلسات المسجلة لهذا الحساب. ستتم إعادتك إلى شاشة الدخول فورًا.</p>
+              <Button
+                variant="outline"
+                className="mt-4 border-rose-300 text-rose-700 hover:bg-rose-100"
+                onClick={async () => {
+                  try {
+                    await api.post('/auth/logout-all');
+                    toast({ title: 'تم إلغاء الجلسات', description: 'سجّل الدخول من جديد للمتابعة.' });
+                  } finally {
+                    await logout();
+                  }
+                }}
+                data-testid="logout-all-sessions-btn"
+              >
+                <LogOut className="w-4 h-4 ml-2" />
+                إلغاء جميع الجلسات
+              </Button>
             </div>
           </div>
         </CardContent>

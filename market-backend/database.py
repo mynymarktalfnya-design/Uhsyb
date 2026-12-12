@@ -147,6 +147,8 @@ class C:
     devices = "devices"
     sync_queue = "sync_queue"
     idempotency_keys = "idempotency_keys"
+    auth_sessions = "auth_sessions"
+    login_throttles = "login_throttles"
     product_change_requests = "product_change_requests"
     day_closes = "day_closes"
 
@@ -179,6 +181,10 @@ def init_indexes():
         db[C.day_closes].create_index([("close_date", ASCENDING)], unique=True)
         db[C.idempotency_keys].create_index([("user_id", ASCENDING), ("key", ASCENDING)], unique=True)
         db[C.idempotency_keys].create_index([("created_at", DESCENDING)])
+        db[C.auth_sessions].create_index([("jti", ASCENDING)], unique=True)
+        db[C.auth_sessions].create_index([("user_id", ASCENDING), ("revoked_at", ASCENDING), ("expires_at", DESCENDING)])
+        db[C.login_throttles].create_index([("key", ASCENDING)], unique=True)
+        db[C.login_throttles].create_index([("locked_until", ASCENDING)])
         db[C.stock_audits].create_index([("audit_no", ASCENDING)], unique=True)
         db[C.stock_audits].create_index([("created_at", DESCENDING)])
         db[C.stock_audit_items].create_index([("audit_id", ASCENDING)])

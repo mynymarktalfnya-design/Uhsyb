@@ -1,5 +1,6 @@
 """FastAPI dependencies: current user resolution + role guards (MongoDB)."""
 import jwt
+from datetime import datetime, timezone
 from fastapi import Depends, HTTPException, status, Request
 
 from database import get_db, C
@@ -28,9 +29,22 @@ def get_current_user(request: Request, db = Depends(get_db)):
     if not user_id:
         raise HTTPException(status_code=401, detail="Invalid token payload")
 
+    jti = payload.get("jti")
+    if not jti:
+        raise HTTPException(status_code=401, detail="Session is no longer supported; please sign in again")
+    session = db[C.auth_sessions].find_one({"jti": jti, "user_id": user_id})
+    now = datetime.now(timezone.utc)
+    if not session or session.get("revoked_at"):
+        raise HTTPException(status_code=401, detail="Session revoked; please sign in again")
+    expires_at = session.get("expires_at")
+    if expires_at and expires_at <= now:
+        raise HTTPException(status_code=401, detail="Session expired; please sign in again")
+
     u = db[C.users].find_one({"_id": user_id, "deleted_at": None})
     if not u or not u.get("is_active"):
         raise HTTPException(status_code=401, detail="User not found or inactive")
+    request.state.auth_session = session
+    request.state.auth_payload = payload
     return doc(u)
 
 

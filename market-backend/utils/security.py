@@ -2,6 +2,7 @@
 import os
 import bcrypt
 import jwt
+from uuid import uuid4
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
@@ -31,7 +32,7 @@ def verify_password(plain: str, hashed: str) -> bool:
         return False
 
 
-def create_access_token(user_id: str, username: str, role: str, expires_minutes: Optional[int] = None) -> str:
+def create_access_token(user_id: str, username: str, role: str, expires_minutes: Optional[int] = None, jti: Optional[str] = None) -> str:
     exp = datetime.now(timezone.utc) + timedelta(minutes=expires_minutes or JWT_ACCESS_TOKEN_EXPIRE_MINUTES)
     payload = {
         "sub": user_id,
@@ -40,6 +41,7 @@ def create_access_token(user_id: str, username: str, role: str, expires_minutes:
         "type": "access",
         "exp": exp,
         "iat": datetime.now(timezone.utc),
+        "jti": jti or uuid4().hex,
     }
     return jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
 
