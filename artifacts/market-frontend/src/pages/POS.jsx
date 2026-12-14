@@ -113,6 +113,7 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
 
   /* discount */
   const [cartonMode,       setCartonMode]       = useState(false);
+  const [weightMode,       setWeightMode]       = useState(false);
   const [cartonDiscountPercent, setCartonDiscountPercent] = useState(0);
 
   /* customer picker */
@@ -217,8 +218,15 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
   /* ── cart helpers ───────────────────────────────────────────────────── */
   const addToCart = useCallback((p) => {
     const piecesPerCarton = Math.max(1, Number(p.pieces_per_carton) || 1);
-    const saleUnit = cartonMode ? 'carton' : 'piece';
-    const stockPerUnit = cartonMode ? piecesPerCarton : 1;
+    const isWeightProduct = ['gram', 'kilogram'].includes(p.unit);
+    if (weightMode && !isWeightProduct) {
+      toast({ title: 'وحدة غير مناسبة', description: 'وضع الوزن يعمل مع منتجات الجرام والكيلو فقط', variant: 'destructive' }); return;
+    }
+    if (!weightMode && isWeightProduct) {
+      toast({ title: 'اختر وضع الوزن', description: 'هذا المنتج معرف بالكيلو أو الجرام؛ فعّل بيع بالوزن أولاً', variant: 'destructive' }); return;
+    }
+    const saleUnit = weightMode ? p.unit : (cartonMode ? 'carton' : 'piece');
+    const stockPerUnit = cartonMode && !weightMode ? piecesPerCarton : 1;
     const stock = Number(p.current_stock ?? 0);
     if (stock <= 0) {
       playOutOfStockAlert();
@@ -233,7 +241,7 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
       toast({ title: '⚠️ تجاوز المخزون', description: 'المخزون لا يكفي لوحدة البيع المختارة', variant: 'destructive' }); return;
     }
     setCart((prev) => {
-      const idx = prev.findIndex((x) => x.product_id === p.id);
+      const idx = prev.findIndex((x) => x.product_id === p.id && x.sale_unit === saleUnit);
       if (idx >= 0) {
         const c = [...prev];
         c[idx] = { ...c[idx], quantity: c[idx].quantity + 1, sale_unit: saleUnit, pieces_per_carton: piecesPerCarton };
@@ -304,14 +312,14 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
       savedAt: new Date().toISOString(), total,
     };
     const updated = [...heldInvoices, held]; setHeldInvoices(updated); saveHeld(updated);
-    setCart([]); setCreditCustomer(null); setPayMethod('cash'); setCartonMode(false);
+    setCart([]); setCreditCustomer(null); setPayMethod('cash'); setCartonMode(false); setWeightMode(false); setWeightMode(false);
     toast({ title: `✅ تم تعليق الفاتورة` });
   };
 
   const resumeHeld = (held) => {
     if (cart.length > 0 && !window.confirm('السلة الحالية ستُستبدل. متابعة؟')) return;
     setCart(held.cart); setPayMethod(held.payMethod || 'cash'); setCreditCustomer(held.creditCustomer || null);
-    setCartonMode(!!held.cartonMode);
+    setCartonMode(!!held.cartonMode); setWeightMode(false);
     const updated = heldInvoices.filter((h) => h.id !== held.id); setHeldInvoices(updated); saveHeld(updated);
     setHeldDialog(false); toast({ title: 'تم استئناف الفاتورة' });
   };
@@ -376,7 +384,7 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
         title: queuedOffline ? 'تم حفظ البيع محليًا' : '✅ تم البيع',
         description: queuedOffline ? 'سيتم إرساله تلقائيًا عند عودة الاتصال' : `${data.invoice_no} — ${fmt(data.total)} ر.ي`,
       });
-      setCart([]); setCreditCustomer(null); setPayMethod('cash'); setCartonMode(false);
+      setCart([]); setCreditCustomer(null); setPayMethod('cash'); setCartonMode(false); setWeightMode(false);
       saleRequestKeyRef.current = null;
       api.get('/pos/products', { params: { limit: 500 } }).then((r) => setAllProducts(r.data)).catch(() => {});
       searchRef.current?.focus();
@@ -756,9 +764,7 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
                 <div className="flex-1 min-w-0 text-right pr-1">
                   <p className="text-base font-extrabold text-white leading-snug line-clamp-2">{it.name}</p>
                   <p className="mt-0.5 text-[11px] text-slate-500 font-mono">
-                    {it.sku} · {it.sale_unit === 'carton'
-                      ? `كرتون (${it.pieces_per_carton || 1} قطعة)`
-                      : 'قطعة'}
+                    {it.sku} · {({ carton: `كرتون (${it.pieces_per_carton || 1} قطعة)`, gram: 'جرام', kilogram: 'كيلو', piece: 'قطعة' }[it.sale_unit] || it.sale_unit)}
                   </p>
                 </div>
                 {/* Qty controls */}
@@ -830,6 +836,14 @@ export default function POS({ sidebarOpen = true, onToggleSidebar }) {
         <div className="px-3 pt-2 pb-1">
           <div className="flex items-center justify-between mb-2 gap-2">
             <p className="text-[10px] font-bold text-slate-500 tracking-widest">طرق الدفع</p>
+            <button
+              type="button"
+              onClick={() => { setWeightMode((v) => !v); setCartonMode(false); }}
+              data-testid="pos-weight-mode-toggle"
+              className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-extrabold transition-all active:scale-95 ${weightMode ? 'bg-sky-500 text-white border-sky-400 shadow-lg shadow-sky-900/30' : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:border-sky-500/60'}`}
+            >
+              ⚖️ بيع بالوزن
+            </button>
             <button
               type="button"
               onClick={() => {
