@@ -76,6 +76,7 @@ class ShiftClose(BaseModel):
 class ShiftOut(BaseModel):
     id: str
     cashier_id: str
+    cashier_name: Optional[str] = None
     opened_at: datetime
     closed_at: Optional[datetime]
     opening_cash: Decimal
@@ -84,6 +85,17 @@ class ShiftOut(BaseModel):
     variance: Optional[Decimal]
     status: str
     notes: Optional[str]
+    sales_total: Decimal = Decimal("0")
+    sales_count: int = 0
+    cash_sales: Decimal = Decimal("0")
+    by_payment: Dict[str, Dict[str, Decimal | int]] = {}
+    wallet_totals: Dict[str, Decimal] = {}
+    total_returns: Decimal = Decimal("0")
+    cash_returns: Decimal = Decimal("0")
+    total_expenses: Decimal = Decimal("0")
+    cash_expenses: Decimal = Decimal("0")
+    actual_cash: Optional[Decimal] = None
+    cash_summary: Optional[Dict] = None
 
     class Config:
         from_attributes = True

@@ -26,6 +26,7 @@ const Returns = lazy(() => import('./pages/Returns'));
 const ManagerDashboard = lazy(() => import('./pages/ManagerDashboard'));
 const AuditLogs = lazy(() => import('./pages/AuditLogs'));
 const DayClose = lazy(() => import('./pages/DayClose'));
+const CashierClose = lazy(() => import('./pages/CashierClose'));
 const Backups = lazy(() => import('./pages/Backups'));
 const StockAlerts = lazy(() => import('./pages/StockAlerts'));
 const Wallets = lazy(() => import('./pages/Wallets'));
@@ -300,6 +301,8 @@ function App() {
             element={<ProtectedRoute><DashboardLayout><AuditLogs /></DashboardLayout></ProtectedRoute>} />
           <Route path="/dashboard/day-close"
             element={<ProtectedRoute><DashboardLayout><DayClose /></DashboardLayout></ProtectedRoute>} />
+          <Route path="/dashboard/shift-close"
+            element={<ProtectedRoute><DashboardLayout><CashierClose /></DashboardLayout></ProtectedRoute>} />
           <Route path="/dashboard/backups"
             element={<ProtectedRoute><DashboardLayout><Backups /></DashboardLayout></ProtectedRoute>} />
           <Route path="/dashboard/inventory-audits"

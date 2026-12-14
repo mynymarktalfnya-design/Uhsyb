@@ -366,13 +366,72 @@ def void_sale(sale_id: str, request: Request, db = Depends(get_db),
 
 
 # ─── Shifts ───
-def _shift_out(s) -> dict:
+def _money(value) -> float:
+    return round(float(value or 0), 2)
+
+
+def _shift_cash_summary(db, shift: dict, now=None) -> dict:
+    """Calculate one shift from immutable sale/return/expense records."""
+    opened_at = shift.get("opened_at")
+    until = now or shift.get("closed_at") or datetime.now(timezone.utc)
+    sales = list(db[C.sales].find({
+        "shift_id": shift["_id"], "status": SaleStatus.completed.value,
+        "deleted_at": None,
+    }))
+    by_payment = {}
+    for sale in sales:
+        method = sale.get("payment_method") or "cash"
+        row = by_payment.setdefault(method, {"total": 0.0, "count": 0})
+        row["total"] += float(sale.get("total", 0) or 0)
+        row["count"] += 1
+    sale_ids = [s["_id"] for s in sales]
+    returns = list(db[C.sale_returns].find({
+        "sale_id": {"$in": sale_ids}, "status": "approved", "deleted_at": None,
+    })) if sale_ids else []
+    total_returns = sum(float(r.get("total", 0) or 0) for r in returns)
+    cash_returns = sum(
+        float(r.get("total", 0) or 0) for r in returns
+        if (r.get("return_type") or "cash") == "cash"
+        and (r.get("payment_method") or "cash") == "cash"
+    )
+    expenses = list(db[C.expenses].find({
+        "created_by": shift.get("cashier_id"), "deleted_at": None,
+        "created_at": {"$gte": opened_at, "$lt": until},
+        "$or": [{"payment_method": "cash"}, {"payment_method": {"$exists": False}}],
+    })) if opened_at else []
+    cash_expenses = sum(float(e.get("amount", 0) or 0) for e in expenses)
+    wallet_methods = {"jaib", "fluusak", "hasib"}
+    wallet_totals = {
+        method: _money(by_payment.get(method, {}).get("total", 0))
+        - _money(sum(float(r.get("total", 0) or 0) for r in returns
+                     if r.get("payment_method") == method))
+        for method in wallet_methods
+    }
+    cash_sales = float(by_payment.get("cash", {}).get("total", 0) or 0)
+    expected_cash = float(shift.get("opening_cash", 0) or 0) + cash_sales - cash_expenses - cash_returns
+    actual_cash = shift.get("closing_cash")
+    return {
+        "sales_total": _money(sum(float(s.get("total", 0) or 0) for s in sales)),
+        "sales_count": len(sales), "cash_sales": _money(cash_sales),
+        "by_payment": by_payment, "wallet_totals": wallet_totals,
+        "total_returns": _money(total_returns), "cash_returns": _money(cash_returns),
+        "total_expenses": _money(cash_expenses), "cash_expenses": _money(cash_expenses),
+        "expected_cash": _money(expected_cash), "actual_cash": _money(actual_cash),
+        "variance": _money(float(actual_cash) - expected_cash) if actual_cash is not None else None,
+    }
+
+
+def _shift_out(s, db=None) -> dict:
+    summary = _shift_cash_summary(db, s) if db is not None else {}
+    user = db[C.users].find_one({"_id": s.get("cashier_id")}, {"full_name": 1, "username": 1}) if db is not None else None
     return {
         "id": s["_id"], "cashier_id": s["cashier_id"],
+        "cashier_name": (user or {}).get("full_name") or (user or {}).get("username") or "—",
         "opened_at": s.get("opened_at"), "closed_at": s.get("closed_at"),
         "opening_cash": s.get("opening_cash", 0), "closing_cash": s.get("closing_cash"),
         "expected_cash": s.get("expected_cash"), "variance": s.get("variance"),
         "status": s.get("status", "open"), "notes": s.get("notes"),
+        **summary,
     }
 
 
@@ -392,7 +451,7 @@ def open_shift(payload: ShiftOpen, request: Request, db = Depends(get_db),
     })
     log_action(db, current["_id"], "shift_opened", "shifts", sid, request=request)
     s = db[C.shifts].find_one({"_id": sid})
-    return ShiftOut.model_validate(_shift_out(s))
+    return ShiftOut.model_validate(_shift_out(s, db))
 
 
 @router.post("/shifts/{shift_id}/close", response_model=ShiftOut)
@@ -403,20 +462,14 @@ def close_shift(shift_id: str, payload: ShiftClose, request: Request,
         raise HTTPException(status_code=404, detail="Shift not found")
     if s["status"] != ShiftStatus.open.value:
         raise HTTPException(status_code=400, detail="الوردية ليست مفتوحة")
-    # Aggregate cash sales for this shift
-    pipeline = [
-        {"$match": {"shift_id": shift_id, "payment_method": "cash",
-                    "status": SaleStatus.completed.value}},
-        {"$group": {"_id": None, "total": {"$sum": "$total"}}},
-    ]
-    agg = list(db[C.sales].aggregate(pipeline))
-    cash_total = agg[0]["total"] if agg else 0.0
-    expected = float(s.get("opening_cash", 0)) + float(cash_total)
-    variance = float(payload.closing_cash) - expected
     now = datetime.now(timezone.utc)
+    summary = _shift_cash_summary(db, s, now=now)
+    expected = summary["expected_cash"]
+    variance = _money(float(payload.closing_cash) - expected)
     db[C.shifts].update_one({"_id": shift_id}, {"$set": {
         "closing_cash": float(payload.closing_cash),
         "expected_cash": expected, "variance": variance,
+        "cash_summary": summary,
         "closed_at": now, "status": ShiftStatus.closed.value,
         "notes": (s.get("notes") or "") + ("\n" + payload.notes if payload.notes else ""),
         "updated_at": now,
@@ -424,19 +477,19 @@ def close_shift(shift_id: str, payload: ShiftClose, request: Request,
     log_action(db, current["_id"], "shift_closed", "shifts", shift_id,
                after={"variance": str(variance)}, request=request)
     s = db[C.shifts].find_one({"_id": shift_id})
-    return ShiftOut.model_validate(_shift_out(s))
+    return ShiftOut.model_validate(_shift_out(s, db))
 
 
 @router.get("/shifts/current", response_model=Optional[ShiftOut])
 def current_shift(db = Depends(get_db), current = Depends(require_cashier)):
     s = db[C.shifts].find_one({"cashier_id": current["_id"], "status": ShiftStatus.open.value})
-    return ShiftOut.model_validate(_shift_out(s)) if s else None
+    return ShiftOut.model_validate(_shift_out(s, db)) if s else None
 
 
 @router.get("/shifts", response_model=List[ShiftOut])
 def list_shifts(db = Depends(get_db), _u = Depends(require_manager)):
     rows = list(db[C.shifts].find({}).sort("opened_at", -1).limit(100))
-    return [ShiftOut.model_validate(_shift_out(s)) for s in rows]
+    return [ShiftOut.model_validate(_shift_out(s, db)) for s in rows]
 
 
 # ─── Returnable items (used by POS returns dialog) ───────────────────────────

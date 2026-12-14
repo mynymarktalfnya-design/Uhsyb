@@ -31,6 +31,7 @@ const menuItems = [
   { path: '/dashboard/wallets',       label: 'المحافظ والدفع', icon: PieChart,        roles: ['admin', 'manager'] },
   { path: '/dashboard/reports',      label: 'التقارير',       icon: FileText,        roles: ['admin'] },
   { path: '/dashboard/day-close',    label: 'إقفال اليوم',     icon: Lock,            roles: ['admin'] },
+  { path: '/dashboard/shift-close', label: 'إغلاق الوردية',   icon: Lock,            roles: ['admin', 'manager', 'cashier'] },
   { path: '/dashboard/audit-logs',   label: 'سجل العمليات',   icon: ScrollText,      roles: ['admin'] },
   { path: '/dashboard/telegram-report-logs', label: 'سجل تقارير Telegram', icon: Send, roles: ['admin'] },
   { path: '/dashboard/backups',      label: 'النسخ الاحتياطية', icon: Database,      roles: ['admin'] },
