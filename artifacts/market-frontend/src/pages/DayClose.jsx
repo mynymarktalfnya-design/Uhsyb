@@ -24,6 +24,7 @@ export default function DayClose() {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [closeOpen, setCloseOpen] = useState(false);
+  const [openingCash, setOpeningCash] = useState('0');
   const [actualCash, setActualCash] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -33,6 +34,7 @@ export default function DayClose() {
     try {
       const { data } = await api.get('/day-closes/preview', { params: { business_date: businessDate } });
       setPreview(data);
+      if (data?.already_closed) setOpeningCash(String(data.opening_cash ?? 0));
     } catch (e) { toast({ title: 'خطأ', description: formatApiError(e), variant: 'destructive' }); }
     setLoading(false);
   };
@@ -55,6 +57,7 @@ export default function DayClose() {
     try {
       await api.post('/day-closes', {
         business_date: businessDate,
+        opening_cash: Number(openingCash || 0),
         actual_cash: Number(actualCash),
         notes: notes || null,
       });
@@ -67,7 +70,11 @@ export default function DayClose() {
     setSaving(false);
   };
 
-  const variance = preview ? (Number(actualCash || 0) - Number(preview.expected_cash || 0)) : 0;
+  const calculatedExpected = preview ? (
+    Number(openingCash || 0) + Number(preview.sales_cash || 0) + Number(preview.customer_receipts || 0)
+    - Number(preview.expenses_paid || 0) - Number(preview.supplier_paid || 0) - Number(preview.cash_returns || 0)
+  ) : 0;
+  const variance = preview ? (Number(actualCash || 0) - calculatedExpected) : 0;
 
   return (
     <div className="p-6 space-y-6" dir="rtl" data-testid="day-close-page">
@@ -105,6 +112,7 @@ export default function DayClose() {
             </h3>
             {loading ? <RefreshCw className="w-6 h-6 animate-spin mx-auto" /> : preview && (
               <div className="space-y-2 text-sm">
+                <Row k="رصيد بداية الصندوق" v={`+${money(openingCash)} ر.ي`} pos />
                 <Row k="مبيعات نقدية" v={`+${money(preview.sales_cash)} ر.ي`} pos />
                 <Row k="سندات قبض (عملاء)" v={`+${money(preview.customer_receipts)} ر.ي`} pos />
                 <Row k="مصروفات" v={`-${money(preview.expenses_paid)} ر.ي`} neg />
@@ -113,7 +121,7 @@ export default function DayClose() {
                 <hr className="border-purple-200" />
                 <div className="flex justify-between items-center bg-white p-3 rounded-lg border-2 border-purple-300">
                   <span className="font-bold text-purple-900">النقد المتوقع</span>
-                  <span className="text-2xl font-bold text-purple-700" data-testid="expected-cash">{money(preview.expected_cash)} ر.ي</span>
+                  <span className="text-2xl font-bold text-purple-700" data-testid="expected-cash">{money(calculatedExpected)} ر.ي</span>
                 </div>
               </div>
             )}
@@ -182,8 +190,14 @@ export default function DayClose() {
           <DialogHeader><DialogTitle>إقفال يوم {businessDate}</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="bg-purple-50 p-3 rounded-lg border border-purple-200">
-              <p className="text-xs text-purple-700 mb-1">النقد المتوقع (من النظام)</p>
-              <p className="text-2xl font-bold text-purple-700">{money(preview?.expected_cash || 0)} ر.ي</p>
+              <p className="text-xs text-purple-700 mb-1">النقد المتوقع (الرصيد الافتتاحي + حركة اليوم)</p>
+              <p className="text-2xl font-bold text-purple-700">{money(calculatedExpected)} ر.ي</p>
+            </div>
+            <div>
+              <Label>رصيد بداية الصندوق <span className="text-rose-500">*</span></Label>
+              <Input type="number" min="0" step="0.01" value={openingCash}
+                onChange={(e) => setOpeningCash(e.target.value)}
+                placeholder="0.00" className="text-lg font-bold text-center" data-testid="opening-cash-input" />
             </div>
             <div>
               <Label>النقد الفعلي في الصندوق <span className="text-rose-500">*</span></Label>
