@@ -23,6 +23,7 @@ from utils.audit import log_action
 from utils.accounting import customer_account_totals
 from utils.time import day_range_utc
 from utils.return_policy import RETURN_WINDOW_HOURS, is_return_window_open
+from utils.units import conversion_factor, stock_quantity as unit_stock_quantity
 
 router = APIRouter(prefix="/api", tags=["sales-returns"])
 
@@ -222,8 +223,12 @@ def _prepare_return(db, payload: SaleReturnCreate):
         # Sale item total already contains the proportional carton discount.
         unit_refund = float(si.get("total", 0) or 0) / sold_qty if sold_qty else 0
         line_total = round(float(it.quantity) * unit_refund, 2)
-        ppc = int(si.get("pieces_per_carton", 1) or 1)
-        stock_quantity = float(it.quantity) * (ppc if si.get("sale_unit") == "carton" else 1)
+        stored_stock_qty = si.get("stock_quantity")
+        if stored_stock_qty is not None and sold_qty > 0:
+            stock_quantity = float(stored_stock_qty) * float(it.quantity) / sold_qty
+        else:
+            ppc = int(si.get("pieces_per_carton", 1) or 1)
+            stock_quantity = float(it.quantity) * (ppc if si.get("sale_unit") == "carton" else 1)
         subtotal += line_total
         item_docs.append({
             "_id": new_id(),
@@ -601,13 +606,17 @@ def create_exchange(
     new_stock = {}
     replacement_products = {}
     for it in payload.new_items:
-        if it.sale_unit not in {"piece", "carton"}:
-            raise HTTPException(400, "وحدة الاستبدال يجب أن تكون piece أو carton")
+        if it.sale_unit not in {"piece", "carton", "gram", "kilogram"}:
+            raise HTTPException(400, "وحدة الاستبدال يجب أن تكون قطعة أو كرتون أو جرام أو كيلو")
         prod = db[C.products].find_one({"_id": it.product_id, "deleted_at": None})
         if not prod:
             raise HTTPException(404, f"منتج {it.product_id} غير موجود")
+        try:
+            unit_factor = conversion_factor(it.sale_unit, prod)
+        except ValueError as exc:
+            raise HTTPException(400, detail=str(exc)) from exc
         ppc = int(prod.get("pieces_per_carton", 1) or 1) if it.sale_unit == "carton" else 1
-        stock_qty = float(it.quantity) * ppc
+        stock_qty = float(D(str(it.quantity)) * unit_factor)
         new_stock[it.product_id] = new_stock.get(it.product_id, 0.0) + stock_qty
         replacement_products[it.product_id] = prod
     for product_id, stock_qty in new_stock.items():
@@ -630,13 +639,16 @@ def create_exchange(
         prod = replacement_products[it.product_id]
         sale_price = D(str(prod.get("sale_price", 0)))
         qty = D(str(it.quantity))
+        unit_factor = conversion_factor(it.sale_unit, prod)
         ppc = int(prod.get("pieces_per_carton", 1) or 1) if it.sale_unit == "carton" else 1
-        line_total = sale_price * qty * ppc
+        entered_unit_price = sale_price * unit_factor
+        line_total = entered_unit_price * qty
         new_total += line_total
         new_item_docs.append({
             "_id": new_id(), "sale_id": new_sale_id,
             "product_id": it.product_id,
-            "quantity": float(qty), "unit_price": float(sale_price),
+            "quantity": float(qty), "unit_price": float(entered_unit_price),
+            "stock_quantity": float(qty * unit_factor),
             "discount": 0.0, "tax": 0.0, "total": float(line_total),
             "sale_unit": it.sale_unit, "pieces_per_carton": ppc if it.sale_unit == "carton" else None,
             "created_at": now,

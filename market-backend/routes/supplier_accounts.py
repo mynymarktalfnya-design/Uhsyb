@@ -367,7 +367,7 @@ def pay_supplier(supplier_id: str, payload: SupPaymentIn, request: Request,
 
 class PurchaseItemIn(BaseModel):
     product_id: str
-    unit: str = Field(default="piece", description="piece | carton")
+    unit: str = Field(default="piece", description="piece | carton | gram | kilogram")
     quantity: Optional[float] = None
     unit_cost: Optional[float] = None
     cartons: Optional[float] = None
@@ -404,8 +404,8 @@ def create_purchase(payload: PurchaseCreate, request: Request,
     total = 0.0
     resolved_items = []
     for it in payload.items:
-        if it.unit not in {"piece", "carton"}:
-            raise HTTPException(422, "وحدة التوريد يجب أن تكون piece أو carton")
+        if it.unit not in {"piece", "carton", "gram", "kilogram"}:
+            raise HTTPException(422, "وحدة التوريد يجب أن تكون قطعة أو كرتون أو جرام أو كيلو")
         product = db[C.products].find_one({"_id": it.product_id, "deleted_at": None})
         if not product:
             raise HTTPException(404, f"المنتج {it.product_id} غير موجود")
@@ -423,11 +423,17 @@ def create_purchase(payload: PurchaseCreate, request: Request,
             unit_cost = float(it.unit_cost or 0)
             if qty <= 0 or unit_cost < 0:
                 raise HTTPException(422, "الكمية والتكلفة يجب أن تكونا صحيحتين")
+            try:
+                stock_qty = float(unit_stock_quantity(qty, it.unit, product))
+            except ValueError as exc:
+                raise HTTPException(422, detail=str(exc)) from exc
             line_total = qty * unit_cost
+        if it.unit == "carton":
+            stock_qty = qty
         total += line_total
         resolved_items.append({
             "product_id": it.product_id, "unit": it.unit,
-            "quantity": qty, "unit_cost": unit_cost,
+            "quantity": qty, "stock_quantity": stock_qty, "unit_cost": unit_cost,
             "cartons": it.cartons, "pieces_per_carton": it.pieces_per_carton,
             "carton_cost": it.carton_cost, "sale_price": it.sale_price,
             "line_total": line_total,
@@ -462,7 +468,7 @@ def create_purchase(payload: PurchaseCreate, request: Request,
             "_id": pi_id, "purchase_id": pur_id,
             "product_id": it["product_id"],
             "unit": it["unit"],
-            "quantity": it["quantity"], "unit_cost": it["unit_cost"],
+            "quantity": it["quantity"], "stock_quantity": it.get("stock_quantity", it["quantity"]), "unit_cost": it["unit_cost"],
             "cartons": it.get("cartons"),
             "pieces_per_carton": it.get("pieces_per_carton"),
             "carton_cost": it.get("carton_cost"),
@@ -470,14 +476,14 @@ def create_purchase(payload: PurchaseCreate, request: Request,
             "total": it["line_total"],
             "returned_quantity": 0,
         })
-        upd = {"$inc": {"current_stock": it["quantity"]}, "$set": {"updated_at": now}}
+        upd = {"$inc": {"current_stock": it.get("stock_quantity", it["quantity"])}, "$set": {"updated_at": now}}
         if it.get("sale_price"):
             upd["$set"]["sale_price"] = it["sale_price"]
         db[C.products].update_one({"_id": it["product_id"]}, upd)
         db[C.inventory_movements].insert_one({
             "_id": new_id(), "product_id": it["product_id"],
             "movement_type": MovementType.purchase.value,
-            "quantity": it["quantity"],
+            "quantity": it.get("stock_quantity", it["quantity"]),
             "reference_table": "purchases", "reference_id": pur_id,
             "user_id": current["_id"], "notes": f"توريد {ref_no}",
             "created_at": now,
@@ -637,19 +643,28 @@ def create_supplier_return(payload: SupplierReturnCreate, request: Request,
         if it.purchase_item_id in seen_items:
             raise HTTPException(400, "لا يمكن تكرار بند التوريد في نفس المرتجع")
         seen_items.add(it.purchase_item_id)
-        if it.return_unit not in {"piece", "carton"}:
-            raise HTTPException(422, "وحدة المرتجع يجب أن تكون piece أو carton")
+        if it.return_unit not in {"piece", "carton", "gram", "kilogram"}:
+            raise HTTPException(422, "وحدة المرتجع يجب أن تكون قطعة أو كرتون أو جرام أو كيلو")
         pi = db[C.purchase_items].find_one({"_id": it.purchase_item_id, "purchase_id": payload.purchase_id})
         if not pi:
             raise HTTPException(404, f"Purchase item {it.purchase_item_id} not found")
         ppc = int(pi.get("pieces_per_carton", 1) or 1)
-        requested_pieces = float(it.return_quantity) * (ppc if it.return_unit == "carton" else 1)
-        available = max(0.0, float(pi.get("quantity", 0)) - float(pi.get("returned_quantity", 0)))
-        if requested_pieces > available + 1e-9:
+        prod = db[C.products].find_one({"_id": pi["product_id"]}) or {}
+        if it.return_unit in {"gram", "kilogram"}:
+            try:
+                requested_stock = float(unit_stock_quantity(it.return_quantity, it.return_unit, prod))
+            except ValueError as exc:
+                raise HTTPException(422, detail=str(exc)) from exc
+            entered_total = float(it.return_quantity)
+        else:
+            requested_stock = float(it.return_quantity) * (ppc if it.return_unit == "carton" else 1)
+            entered_total = float(it.return_quantity)
+        available = max(0.0, float(pi.get("stock_quantity", pi.get("quantity", 0))) - float(pi.get("returned_quantity", 0)))
+        if requested_stock > available + 1e-9:
             raise HTTPException(400, f"الكمية المرتجعة تتجاوز المتاح ({available})")
 
         unit_cost = float(pi.get("unit_cost", 0))
-        line_total = requested_pieces * unit_cost
+        line_total = entered_total * unit_cost
         total += line_total
 
         prod = db[C.products].find_one({"_id": pi["product_id"]}, {"name": 1})
@@ -658,8 +673,9 @@ def create_supplier_return(payload: SupplierReturnCreate, request: Request,
             "product_id": pi["product_id"],
             "product_name": prod["name"] if prod else pi["product_id"],
             "return_unit": it.return_unit,
-            "quantity": requested_pieces,
-            "pieces": requested_pieces,
+            "quantity": requested_stock,
+            "stock_quantity": requested_stock,
+            "pieces": requested_stock,
             "cartons": float(it.return_quantity) if it.return_unit == "carton" else None,
             "unit_cost": unit_cost,
             "total": line_total,
@@ -667,16 +683,16 @@ def create_supplier_return(payload: SupplierReturnCreate, request: Request,
 
         db[C.purchase_items].update_one(
             {"_id": it.purchase_item_id},
-            {"$inc": {"returned_quantity": requested_pieces}}
+            {"$inc": {"returned_quantity": requested_stock}}
         )
         db[C.products].update_one(
             {"_id": pi["product_id"]},
-            {"$inc": {"current_stock": -requested_pieces}, "$set": {"updated_at": now}}
+            {"$inc": {"current_stock": -requested_stock}, "$set": {"updated_at": now}}
         )
         db[C.inventory_movements].insert_one({
             "_id": new_id(), "product_id": pi["product_id"],
             "movement_type": "supplier_return",
-            "quantity": -requested_pieces,
+            "quantity": -requested_stock,
             "reference_table": "supplier_returns",
             "user_id": current["_id"],
             "notes": f"استرجاع {voucher_no}",

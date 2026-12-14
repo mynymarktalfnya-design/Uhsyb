@@ -18,6 +18,7 @@ import { useAuth } from '../context/AuthContext';
 
 const fmt = (n, d = 2) =>
   new Intl.NumberFormat('ar-EG', { minimumFractionDigits: d, maximumFractionDigits: d }).format(n || 0);
+const UNIT_LABELS = { piece: 'قطعة', carton: 'كرتون', gram: 'جرام', kilogram: 'كيلو' };
 
 // ── Main Products component ───────────────────────────────────────────────────
 const Products = () => {
@@ -62,7 +63,7 @@ const Products = () => {
     setEditing(p);
     setForm({
       sku: p.sku, name: p.name, description: p.description || '',
-      category_id: p.category_id || '', unit: p.unit,
+      category_id: p.category_id || '', unit: p.unit || 'piece',
       pieces_per_carton: p.pieces_per_carton || 1,
       cost_price: p.cost_price, sale_price: p.sale_price, tax_rate: p.tax_rate,
       min_stock_level: p.min_stock_level, current_stock: p.current_stock,
@@ -230,7 +231,7 @@ const Products = () => {
                     <td className="px-4 py-3 font-semibold text-emerald-600">{Number(p.sale_price).toFixed(2)} ر.ي</td>
                     <td className="px-4 py-3">
                       <span className={`font-bold ${low ? 'text-rose-600' : 'text-slate-700'}`}>
-                        {Number(p.current_stock).toFixed(2)} {p.unit}
+                        {Number(p.current_stock).toFixed(3)} {UNIT_LABELS[p.unit] || p.unit}
                       </span>
                       {low && <AlertTriangle className="inline w-4 h-4 mr-1 text-rose-500" />}
                     </td>
@@ -302,6 +303,19 @@ const Products = () => {
                   {categories.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
                 </SelectContent>
               </Select>
+            </div>
+            <div>
+              <Label>وحدة المنتج الأساسية</Label>
+              <Select value={form.unit} onValueChange={(v) => setForm({ ...form, unit: v })}>
+                <SelectTrigger data-testid="product-unit-select"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="piece">قطعة</SelectItem>
+                  <SelectItem value="carton">كرتون</SelectItem>
+                  <SelectItem value="gram">جرام</SelectItem>
+                  <SelectItem value="kilogram">كيلو</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-[10px] text-slate-400 mt-1">لمنتج الوزن: المخزون يحفظ بوحدة المنتج، والتحويل بين الكيلو والجرام تلقائي.</p>
             </div>
             <div>
               <Label>سعر التكلفة {!isAdmin && <span className="text-xs text-slate-400">(للمدير فقط)</span>}</Label>

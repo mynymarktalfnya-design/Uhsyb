@@ -280,6 +280,8 @@ def update_product(product_id: str, payload: ProductUpdate, request: Request,
         raise HTTPException(status_code=403,
                             detail="تعديل المنتجات والأسعار من صلاحيات المدير حصراً.")
     data = payload.model_dump(exclude_unset=True)
+    if "unit" in data and data["unit"] != p.get("unit", "piece") and abs(float(p.get("current_stock", 0) or 0)) > 1e-12:
+        raise HTTPException(409, "لا يمكن تغيير وحدة المنتج مع وجود مخزون؛ صفّر المخزون أو أنشئ منتجاً جديداً بالوحدة الصحيحة")
     before = {"name": p["name"], "sale_price": str(p.get("sale_price")),
               "cost_price": str(p.get("cost_price")),
               "min_stock_level": p.get("min_stock_level"),

@@ -44,7 +44,7 @@ class ProductCreate(BaseModel):
     name: str = Field(..., min_length=1)
     description: Optional[str] = None
     category_id: Optional[str] = None
-    unit: str = "piece"
+    unit: str = Field(default="piece", pattern="^(piece|carton|gram|kilogram)$")
     pieces_per_carton: int = Field(default=1, ge=1, le=10000)
     cost_price: Decimal = Decimal("0")
     sale_price: Decimal = Decimal("0")
@@ -70,7 +70,7 @@ class ProductUpdate(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     category_id: Optional[str] = None
-    unit: Optional[str] = None
+    unit: Optional[str] = Field(default=None, pattern="^(piece|carton|gram|kilogram)$")
     pieces_per_carton: Optional[int] = Field(default=None, ge=1, le=10000)
     cost_price: Optional[Decimal] = None
     sale_price: Optional[Decimal] = None

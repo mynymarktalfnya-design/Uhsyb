@@ -15,6 +15,7 @@ from utils.audit import log_action
 from utils.time import business_now, business_today, day_range_utc
 from utils.accounting import customer_account_totals
 from utils.return_policy import RETURN_WINDOW_HOURS, is_return_window_open
+from utils.units import conversion_factor, stock_quantity
 
 router = APIRouter(prefix="/api", tags=["sales"])
 
@@ -24,10 +25,11 @@ WALLET_PAYMENT_METHODS = {"jaib", "fluusak", "hasib"}
 
 
 def _stock_quantity(item, product) -> float:
-    """Convert a sale line into the number of stock pieces it consumes."""
-    if item.sale_unit == "carton":
-        return float(item.quantity) * int(product.get("pieces_per_carton", 1) or 1)
-    return float(item.quantity)
+    """Convert an entered sale quantity to the product's stock base unit."""
+    try:
+        return float(stock_quantity(item.quantity, item.sale_unit, product))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _generate_invoice_no(db) -> str:
@@ -163,16 +165,21 @@ def create_sale(payload: SaleCreate, request: Request,
     item_docs = []
     for it in payload.items:
         p = prod_map[it.product_id]
+        try:
+            unit_factor = conversion_factor(it.sale_unit, p)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         ppc = int(p.get("pieces_per_carton", 1) or 1) if it.sale_unit == "carton" else 1
-        effective_unit_price = Decimal(str(p.get("sale_price", it.unit_price)))
-        line_total = Decimal(str(it.quantity)) * effective_unit_price * Decimal(str(ppc))
-        stock_quantity = Decimal(str(it.quantity)) * Decimal(str(ppc))
+        effective_unit_price = Decimal(str(p.get("sale_price", it.unit_price))) * unit_factor
+        line_total = Decimal(str(it.quantity)) * effective_unit_price
+        stock_quantity = Decimal(str(it.quantity)) * unit_factor
         cost_price = Decimal(str(p.get("cost_price", 0) or 0))
         subtotal += line_total
         item_docs.append({
             "_id": new_id(), "sale_id": sale_id,
             "product_id": it.product_id,
             "quantity": float(it.quantity), "unit_price": float(effective_unit_price),
+            "stock_quantity": float(stock_quantity),
             "discount": 0.0, "tax": 0.0, "total": float(line_total),
             # Keep accounting inputs on the immutable sale line. Product prices
             # can change later and deleted products must not erase historical COGS.

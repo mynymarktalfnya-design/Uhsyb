@@ -12,7 +12,7 @@ class SaleItemIn(BaseModel):
     unit_price: Decimal = Field(..., ge=0)
     discount: Decimal = Decimal("0")
     tax: Decimal = Decimal("0")
-    sale_unit: str = Field(default="piece", pattern="^(piece|carton)$")
+    sale_unit: str = Field(default="piece", pattern="^(piece|carton|gram|kilogram)$")
     pieces_per_carton: Optional[int] = Field(default=None, ge=1, le=10000)
 
 
